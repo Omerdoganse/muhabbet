@@ -336,6 +336,56 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px r
 .stage-body video { cursor: zoom-in; }
 .stage.full .stage-body video { cursor: zoom-out; }
 
+/* Mini oyunlar */
+.game-menu { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.game-pick {
+  background: linear-gradient(135deg, #f5f1ff, #ffeef5); border-radius: 18px; padding: 14px; cursor: pointer;
+  border: 2px solid transparent; transition: transform .15s, border-color .15s;
+}
+.game-pick:hover { transform: translateY(-3px); border-color: var(--accent); }
+.gp-icon { font-size: 30px; }
+.gp-title { font-weight: 800; margin-top: 4px; }
+.gp-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.card.game { min-width: 300px; max-width: 420px; }
+.g-body { display: flex; flex-direction: column; gap: 8px; }
+.g-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.g-status { font-weight: 800; }
+.g-timer { font-weight: 800; color: var(--accent-2); font-variant-numeric: tabular-nums; }
+.g-scores { font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
+.g-end { align-self: flex-end; margin-top: 8px; border: none; background: none; color: var(--muted); font-size: 12px; text-decoration: underline; }
+.g-form { display: flex; gap: 6px; }
+.g-form input { flex: 1; min-width: 0; padding: 8px 12px; border-radius: 999px; }
+.xox { display: grid; grid-template-columns: repeat(3, 70px); gap: 6px; justify-content: center; }
+.xox-cell {
+  width: 70px; height: 70px; border: none; border-radius: 14px; background: #f5f1ff; font-size: 30px;
+  transition: transform .1s, background .15s;
+}
+.xox-cell:not(:disabled):hover { background: #e6ddff; transform: scale(1.05); }
+.xox-cell.win { background: #d3f5e3; }
+.reflex-pad {
+  height: 110px; border: none; border-radius: 18px; font-size: 18px; font-weight: 900; color: #fff;
+  background: #e0457b; transition: background .1s;
+}
+.reflex-pad.go { background: var(--green); animation: pop .2s; }
+.reflex-pad.done, .reflex-pad:disabled { background: #b9b2cf; }
+.reflex-pad.go:disabled { background: #8fd9b8; }
+.g-question { font-weight: 700; font-size: 15px; }
+.g-opt {
+  text-align: left; padding: 9px 12px; border-radius: 12px; border: 2px solid #eee6fb; background: #fff; font-weight: 600;
+}
+.g-opt:not(:disabled):hover { border-color: var(--accent); background: #f5f1ff; }
+.g-opt.right { background: #d3f5e3; border-color: var(--green); }
+.g-opt.wrong { opacity: .55; }
+.word-chain { display: flex; flex-wrap: wrap; gap: 4px; }
+.word-chip { background: #fff1b8; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; }
+.draw-board { width: 100%; aspect-ratio: 640 / 420; border-radius: 12px; border: 2px solid #eee6fb; background: #fff; touch-action: none; display: block; }
+.draw-board.can-draw { cursor: crosshair; border-color: var(--accent); }
+.draw-tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.color-dot { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #ddd; }
+.color-dot.on { box-shadow: 0 0 0 3px var(--accent); }
+.g-guesses { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 1px; }
+.g-guesses .ok { color: var(--green); font-weight: 800; }
+
 /* Görüntülü konuşma ızgarası */
 .video-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; padding: 8px;

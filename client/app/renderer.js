@@ -47,6 +47,7 @@ const S = {
   stream: null,
   screenStream: null,
   camStream: null,
+  serverOffset: 0, // sunucu saati - bilgisayar saati (geri sayımlar için)
   peers: new Map(), // userId -> eş bağlantısı
   speaking: new Set(),
   volumes: JSON.parse(localStorage.getItem('volumes') || '{}'), // isim -> 0..1
@@ -244,6 +245,9 @@ async function connect(name, url) {
     socket.on('channels', onChannels);
     socket.on('chat', onChat);
     socket.on('msg-update', onMsgUpdate);
+    socket.on('game-secret', ({ msgId, word }) => { gameSecrets.set(msgId, word); refreshMsg(msgId); });
+    socket.on('game-draw', onGameDraw);
+    socket.on('game-error', (m) => toast(m));
     socket.on('dm', onDm);
     socket.on('voice-peers', (ids) => ids.forEach((id) => makePeer(id, true)));
     socket.on('signal', onSignal);
@@ -258,6 +262,7 @@ async function connect(name, url) {
 
 function onInit(d) {
   S.me = d.you;
+  S.serverOffset = (d.now || Date.now()) - Date.now();
   S.textChannels = d.textChannels;
   S.voiceChannels = d.voiceChannels;
   S.users = d.users;
@@ -550,12 +555,301 @@ function wheelEl(msg) {
   return card;
 }
 
+/* ---------------- Mini oyunlar ---------------- */
+const gameSecrets = new Map(); // çiz-tahmin et: sadece çizene gelen gizli kelime
+const drawBoards = new Map(); // mesaj -> { canvas, ctx } (kart yenilenince çizim kaybolmasın)
+const GAME_INFO = {
+  xox: ['❌⭕', 'XOX', 'İki kişilik. İlk hamleyi yapan rakip olur.'],
+  reflex: ['⚡', 'Refleks yarışı', 'Ekran yeşile dönünce ilk basan kazanır. Erken basan elenir!'],
+  trivia: ['❓', 'Bilgi yarışması', '5 soru, her biri 15 saniye. Hızlı cevap ekstra puan.'],
+  word: ['🔤', 'Kelime zinciri', 'Son harfle yeni kelime türet. 90 saniye, en çok kelime bulan kazanır.'],
+  draw: ['🎨', 'Çiz-tahmin et', 'Sen çiz, arkadaşların 90 saniyede tahmin etsin.'],
+};
+const findMsg = (id) => {
+  for (const list of Object.values(S.history)) {
+    const m = list.find((x) => x.id === id);
+    if (m) return m;
+  }
+  return null;
+};
+function refreshMsg(id) {
+  const m = findMsg(id);
+  if (m) onMsgUpdate(m);
+}
+const gameAct = (msg, data) => new Promise((res) => {
+  const t = setTimeout(() => res(null), 4000); // sunucu cevap vermezse düğme takılı kalmasın
+  S.socket.emit('game-act', { msgId: msg.id, ...data }, (r) => {
+    clearTimeout(t);
+    if (r?.error) toast(r.error);
+    res(r);
+  });
+});
+// Geri sayım yazıları her saniye güncellenir
+setInterval(() => {
+  document.querySelectorAll('[data-ends]').forEach((e) => {
+    const left = Math.max(0, Math.ceil((Number(e.dataset.ends) - Date.now()) / 1000));
+    e.textContent = `⏱️ ${left} sn`;
+  });
+}, 500);
+const scoreList = (scores) => Object.entries(scores || {}).sort((a, b) => b[1] - a[1]);
+function scoreEl(scores, unit = 'puan') {
+  const list = scoreList(scores);
+  const box = el('div', 'g-scores');
+  if (!list.length) return box;
+  list.slice(0, 8).forEach(([n, s], i) => box.appendChild(el('div', null, `${['🥇', '🥈', '🥉'][i] || '▫️'} ${n} — ${s} ${unit}`)));
+  return box;
+}
+
+function gameEl(msg) {
+  const g = msg.game;
+  const [icon, title] = GAME_INFO[g.type] || ['🎮', 'Oyun'];
+  const card = el('div', 'card game');
+  const head = el('div', 'card-title', `${icon} ${title}`);
+  card.appendChild(head);
+  const body = el('div', 'g-body');
+  card.appendChild(body);
+  ({ xox: xoxEl, reflex: reflexEl, trivia: triviaEl, word: wordEl, draw: drawEl }[g.type] || (() => {}))(msg, body, head);
+  if (!g.over && g.by === S.myName) card.appendChild(button('Oyunu bitir', () => gameAct(msg, { action: 'end' }), 'g-end'));
+  return card;
+}
+
+function xoxEl(msg, body) {
+  const g = msg.game;
+  const status = g.over
+    ? g.winner === 'draw' ? '🤝 Berabere!' : `🏆 ${g.winner} kazandı!`
+    : !g.O ? `${g.X} (❌) rakip bekliyor — bir kareye tıkla ve katıl!` : `Sıra: ${g.turn === 'X' ? g.X + ' ❌' : g.O + ' ⭕'}`;
+  body.appendChild(el('div', 'g-status', status));
+  const grid = el('div', 'xox');
+  g.board.forEach((v, i) => {
+    const c = button(v === 'X' ? '❌' : v === 'O' ? '⭕' : '', () => gameAct(msg, { action: 'move', i }), 'xox-cell' + (g.line?.includes(i) ? ' win' : ''));
+    c.disabled = g.over || !!v;
+    grid.appendChild(c);
+  });
+  body.appendChild(grid);
+  if (g.O) body.appendChild(el('div', 'hint', `❌ ${g.X}  vs  ⭕ ${g.O}`));
+}
+
+function reflexEl(msg, body) {
+  const g = msg.game;
+  const mine = g.results.find((r) => r.name === S.myName);
+  const pad = button(
+    g.phase === 'ready' ? 'Bekle… yeşil olunca bas!' : g.phase === 'go' ? 'ŞİMDİ BAS!' : 'Bitti',
+    () => gameAct(msg, { action: 'tap' }),
+    'reflex-pad ' + g.phase,
+  );
+  pad.disabled = g.phase === 'done' || !!mine;
+  body.appendChild(pad);
+  if (mine) body.appendChild(el('div', 'g-status', mine.early ? '😅 Erken bastın!' : `⚡ ${mine.ms} ms`));
+  if (g.results.length) {
+    const list = el('div', 'g-scores');
+    const sorted = [...g.results].sort((a, b) => (a.early - b.early) || (a.ms - b.ms));
+    sorted.forEach((r, i) => list.appendChild(el('div', null, r.early ? `❌ ${r.name} — erken bastı` : `${['🥇', '🥈', '🥉'][i] || '▫️'} ${r.name} — ${r.ms} ms`)));
+    body.appendChild(list);
+  }
+}
+
+function triviaEl(msg, body) {
+  const g = msg.game;
+  if (g.over) {
+    body.appendChild(el('div', 'g-status', '🏁 Yarışma bitti!'));
+    body.appendChild(scoreEl(g.scores));
+    return;
+  }
+  if (!g.q) return;
+  const top = el('div', 'g-row');
+  top.append(el('span', 'g-status', `Soru ${g.round}/${g.total}`));
+  if (g.reveal === null) {
+    const cd = el('span', 'g-timer');
+    cd.dataset.ends = g.endsAt - S.serverOffset;
+    top.appendChild(cd);
+  }
+  body.appendChild(top);
+  body.appendChild(el('div', 'g-question', g.q.text));
+  const answeredMe = g.answered.includes(S.myName);
+  g.q.options.forEach((o, i) => {
+    const cls = g.reveal === null ? '' : i === g.reveal ? ' right' : ' wrong';
+    const b = button(o, () => gameAct(msg, { action: 'answer', i }), 'g-opt' + cls);
+    b.disabled = g.reveal !== null || answeredMe;
+    body.appendChild(b);
+  });
+  body.appendChild(el('div', 'hint', g.reveal === null
+    ? `${g.answered.length} kişi cevapladı${answeredMe ? ' (sen de cevapladın ✔)' : ''}`
+    : (g.last[S.myName] ? `+${g.last[S.myName]} puan! 🎉` : 'Bu soruda puan yok')));
+  body.appendChild(scoreEl(g.scores));
+}
+
+function wordEl(msg, body) {
+  const g = msg.game;
+  const top = el('div', 'g-row');
+  top.append(el('span', 'g-status', g.over ? '🏁 Süre doldu!' : g.lastChar ? `Sıradaki harf: ${g.lastChar.toLocaleUpperCase('tr')}` : 'İlk kelimeyi yaz!'));
+  if (!g.over) {
+    const cd = el('span', 'g-timer');
+    cd.dataset.ends = g.endsAt - S.serverOffset;
+    top.appendChild(cd);
+  }
+  body.appendChild(top);
+  const chain = el('div', 'word-chain');
+  g.words.slice(-12).forEach((x) => chain.appendChild(el('span', 'word-chip', x.w)));
+  body.appendChild(chain);
+  if (!g.over) {
+    const form = el('form', 'g-form');
+    const input = inputEl(g.lastChar ? `${g.lastChar.toLocaleUpperCase('tr')} ile başlayan kelime…` : 'Bir kelime yaz…', '', 20);
+    form.append(input, button('Gönder', null, 'btn-primary small'));
+    form.lastChild.type = 'submit';
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const r = await gameAct(msg, { action: 'word', text: input.value });
+      if (r?.ok) input.value = '';
+    };
+    body.appendChild(form);
+  }
+  body.appendChild(scoreEl(g.scores, 'kelime'));
+}
+
+function drawEl(msg, body) {
+  const g = msg.game;
+  const isDrawer = g.drawer === S.myName;
+  const top = el('div', 'g-row');
+  const secret = gameSecrets.get(msg.id);
+  top.append(el('span', 'g-status', g.over
+    ? (g.winner ? `🏆 ${g.winner} bildi! Kelime: ${g.word}` : `⌛ Kimse bilemedi. Kelime: ${g.word}`)
+    : isDrawer ? `Çiz: ${secret ? secret.toLocaleUpperCase('tr') : '…'}` : `${g.drawer} çiziyor: ${g.hint}`));
+  if (!g.over) {
+    const cd = el('span', 'g-timer');
+    cd.dataset.ends = g.endsAt - S.serverOffset;
+    top.appendChild(cd);
+  }
+  body.appendChild(top);
+  if (isDrawer && !secret && !g.over) gameAct(msg, { action: 'secret' }).then((r) => r?.word && (gameSecrets.set(msg.id, r.word), refreshMsg(msg.id)));
+
+  // Tuval: kart yenilense de aynı tuval kullanılır
+  let board = drawBoards.get(msg.id);
+  if (!board) {
+    const canvas = el('canvas', 'draw-board');
+    canvas.width = 640;
+    canvas.height = 420;
+    board = { canvas, ctx: canvas.getContext('2d'), color: '#3b3355' };
+    drawBoards.set(msg.id, board);
+    clearBoard(board);
+    S.socket.emit('game-strokes', msg.id, (strokes) => strokes.forEach((s) => paintSeg(board, s)));
+    attachDrawing(msg, board);
+  }
+  board.canDraw = isDrawer && !g.over;
+  board.canvas.classList.toggle('can-draw', board.canDraw);
+  body.appendChild(board.canvas);
+
+  if (board.canDraw) {
+    const tools = el('div', 'draw-tools');
+    for (const c of ['#3b3355', '#e0457b', '#3d8bfd', '#1f9e6b', '#faa61a', '#ffffff']) {
+      const b = button('', () => { board.color = c; refreshMsg(msg.id); }, 'color-dot' + (board.color === c ? ' on' : ''), c === '#ffffff' ? 'Silgi' : 'Renk');
+      b.style.background = c;
+      tools.appendChild(b);
+    }
+    tools.appendChild(button('🗑️ Temizle', () => S.socket.emit('game-draw', { msgId: msg.id, seg: { clear: true } }), 'chip'));
+    body.appendChild(tools);
+  }
+  if (!isDrawer && !g.over) {
+    const form = el('form', 'g-form');
+    const input = inputEl('Tahminini yaz…', '', 40);
+    form.append(input, button('Tahmin et', null, 'btn-primary small'));
+    form.lastChild.type = 'submit';
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (!input.value.trim()) return;
+      gameAct(msg, { action: 'guess', text: input.value });
+      input.value = '';
+    };
+    body.appendChild(form);
+  }
+  const guesses = el('div', 'g-guesses');
+  g.guesses.slice(-6).forEach((x) => guesses.appendChild(el('div', x.ok ? 'ok' : null, `${x.name}: ${x.text}`)));
+  body.appendChild(guesses);
+}
+
+function clearBoard(board) {
+  board.ctx.fillStyle = '#ffffff';
+  board.ctx.fillRect(0, 0, board.canvas.width, board.canvas.height);
+}
+function paintSeg(board, s) {
+  if (s.clear) return clearBoard(board);
+  const { ctx, canvas } = board;
+  ctx.strokeStyle = s.c;
+  ctx.lineWidth = s.c === '#ffffff' ? s.w * 4 : s.w;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.beginPath();
+  s.p.forEach(([x, y], i) => (i ? ctx.lineTo(x * canvas.width, y * canvas.height) : ctx.moveTo(x * canvas.width, y * canvas.height)));
+  if (s.p.length === 1) ctx.lineTo(s.p[0][0] * canvas.width + 0.1, s.p[0][1] * canvas.height);
+  ctx.stroke();
+}
+function onGameDraw({ msgId, seg }) {
+  const board = drawBoards.get(msgId);
+  if (board && !board.selfDrawing) paintSeg(board, seg);
+  else if (board && seg.clear) clearBoard(board);
+}
+// Çizen kişi fareyle çizer; çizgiler küçük parçalar halinde herkese gönderilir
+function attachDrawing(msg, board) {
+  const { canvas } = board;
+  let pts = [];
+  let last = null;
+  let timer = null;
+  const pos = (e) => {
+    const r = canvas.getBoundingClientRect();
+    return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
+  };
+  const flush = () => {
+    if (pts.length) S.socket.emit('game-draw', { msgId: msg.id, seg: { p: pts, c: board.color, w: 4 } });
+    pts = last ? [last] : [];
+  };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!board.canDraw) return;
+    canvas.setPointerCapture(e.pointerId);
+    board.selfDrawing = true;
+    last = pos(e);
+    pts = [last];
+    paintSeg(board, { p: pts, c: board.color, w: 4 });
+    timer = setInterval(flush, 60);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!board.selfDrawing) return;
+    const p = pos(e);
+    paintSeg(board, { p: [last, p], c: board.color, w: 4 });
+    last = p;
+    pts.push(p);
+  });
+  const end = () => {
+    if (!board.selfDrawing) return;
+    clearInterval(timer);
+    flush();
+    last = null;
+    pts = [];
+    board.selfDrawing = false;
+  };
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
+}
+
+$('#game-btn').onclick = () => {
+  const grid = el('div', 'game-menu');
+  for (const [type, [icon, title, desc]] of Object.entries(GAME_INFO)) {
+    const c = el('div', 'game-pick');
+    c.append(el('div', 'gp-icon', icon), el('div', 'gp-title', title), el('div', 'gp-desc', desc));
+    c.onclick = () => {
+      S.socket.emit('game-new', { channel: S.view.id, type });
+      closeDialog();
+    };
+    grid.appendChild(c);
+  }
+  openDialog('🎮 Mini oyunlar', [grid, el('p', 'hint', 'Oyun bu kanaldaki herkese açılır. Ses odası sohbetinde başlatırsan odadakiler birlikte oynar.')], [
+    { label: 'Kapat', onClick: () => closeDialog() },
+  ]);
+};
+
 const isOnlyEmoji = (t) => t.length <= 8 && /^(\p{Extended_Pictographic}|‍|️|\s)+$/u.test(t);
 
 function messageEl(msg, prev) {
   const sender = msg.mine ? '__me' : msg.name;
   const prevSender = prev ? (prev.mine ? '__me' : prev.name) : null;
-  const cont = prev && prevSender === sender && msg.ts - prev.ts < 5 * 60 * 1000 && !msg.poll && !msg.wheel;
+  const cont = prev && prevSender === sender && msg.ts - prev.ts < 5 * 60 * 1000 && !msg.poll && !msg.wheel && !msg.game;
   const row = el('div', 'msg' + (cont ? ' cont' : '') + (msg.mine ? ' mine' : ''));
   if (msg.id) row.dataset.msg = msg.id;
   row.appendChild(avatarEl({ id: msg.userId, name: msg.name }, 36));
@@ -575,6 +869,7 @@ function messageEl(msg, prev) {
   if (msg.file) body.appendChild(fileEl(msg.file));
   if (msg.poll) body.appendChild(pollEl(msg));
   if (msg.wheel) body.appendChild(wheelEl(msg));
+  if (msg.game) body.appendChild(gameEl(msg));
   row.appendChild(body);
   return row;
 }
@@ -1594,16 +1889,42 @@ function camErrorText(err) {
     default: return err.message;
   }
 }
-const camConstraints = () => ({
+// Telefon (Windows Telefon Bağlantısı) ve sanal kameralar: seçim yapılmadıysa bunlar atlanır
+const VIRTUAL_CAM = /phone|telefon|galaxy|samsung|iphone|android|link|ba[gğ]l[ıi]|virtual|sanal|obs|droidcam|ivcam|epoccam|camo/i;
+const camConstraints = (id) => ({
   width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 },
-  deviceId: S.camId ? { ideal: S.camId } : undefined,
+  deviceId: id ? { exact: id } : undefined,
 });
+const listCams = async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+// Kullanılacak kamera: ayarlardan seçilen; yoksa ilk gerçek (telefon/sanal olmayan) kamera
+async function chooseCamId() {
+  const cams = await listCams();
+  if (S.camId && cams.some((c) => c.deviceId === S.camId)) return S.camId;
+  return cams.find((c) => c.label && !VIRTUAL_CAM.test(c.label))?.deviceId || '';
+}
+async function openCamStream(id) {
+  try {
+    return await navigator.mediaDevices.getUserMedia({ video: camConstraints(id) });
+  } catch (err) {
+    if (!id || err.name === 'NotAllowedError') throw err;
+    return navigator.mediaDevices.getUserMedia({ video: camConstraints('') }); // seçilen kamera yoksa varsayılan
+  }
+}
 
 async function startCam() {
   if (!S.myVoice) return toast('Görüntülü konuşmak için önce bir ses odasına gir.');
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: camConstraints() });
+    stream = await openCamStream(await chooseCamId());
+    // Kamera adları ilk izinden sonra görünür: yanlışlıkla telefon kamerası açıldıysa gerçek kameraya geç
+    const label = stream.getVideoTracks()[0]?.label || '';
+    if (!S.camId && VIRTUAL_CAM.test(label)) {
+      const real = (await listCams()).find((c) => c.label && !VIRTUAL_CAM.test(c.label));
+      if (real) {
+        stream.getTracks().forEach((t) => t.stop());
+        stream = await openCamStream(real.deviceId);
+      }
+    }
   } catch (err) {
     return toast('Kameraya erişilemedi: ' + camErrorText(err), 6000);
   }
@@ -1641,13 +1962,26 @@ $('#cam-btn').onclick = () => (S.camStream ? stopCam() : startCam());
 // Ayarlardan kamera değişince açık görüntüyü yeni kamerayla değiştir
 async function restartCam() {
   if (!S.camStream) return;
-  const stream = await navigator.mediaDevices.getUserMedia({ video: camConstraints() });
+  const stream = await openCamStream(S.camId);
   const track = stream.getVideoTracks()[0];
+  track.contentHint = 'motion';
+  toast('📷 Kamera: ' + (track.label || 'değiştirildi'));
   for (const p of S.peers.values()) for (const s of p.camSenders) await s.replaceTrack(track);
   S.camStream.getTracks().forEach((t) => t.stop());
   track.onended = stopCam;
   S.camStream = stream;
   renderVideoGrid(true);
+}
+
+// Sıradaki kameraya geç (ör. telefon kamerasından bilgisayar kamerasına) ve seçimi hatırla
+async function switchCam() {
+  const cams = await listCams();
+  if (cams.length < 2) return toast('Başka kamera bulunamadı.');
+  const cur = S.camStream?.getVideoTracks()[0]?.getSettings().deviceId;
+  const i = cams.findIndex((c) => c.deviceId === cur);
+  S.camId = cams[(i + 1) % cams.length].deviceId;
+  localStorage.setItem('camId', S.camId);
+  restartCam().catch((err) => toast('Kamera değiştirilemedi: ' + camErrorText(err)));
 }
 
 // Kamerası açık olanlar: ben + aynı odada görüntüsü gelmiş olanlar
@@ -1679,6 +2013,7 @@ function renderVideoGrid(force) {
   $('#stage-title').textContent = `📹 Görüntülü konuşma · ${people.length} kamera`;
   const actions = $('#stage-actions');
   actions.replaceChildren(button(S.camStream ? '📷 Kameramı kapat' : '📷 Kameramı aç', () => (S.camStream ? stopCam() : startCam()), 'btn-ghost'));
+  if (S.camStream) actions.appendChild(button('🔄', switchCam, 'tool-btn', 'Kamera değiştir'));
   const grid = $('#video-grid');
   for (const [id, t] of tiles) {
     if (!people.some((x) => x.id === id)) {
@@ -2196,7 +2531,9 @@ async function fillDevices() {
     devices
       .filter((d) => d.kind === kind && d.deviceId !== 'default' && d.deviceId !== 'communications')
       .forEach((d, i) => {
-        const o = el('option', null, d.label || `${kind} ${i + 1}`);
+        const base = { audioinput: 'Mikrofon', audiooutput: 'Hoparlör', videoinput: 'Kamera' }[kind];
+        const tag = kind === 'videoinput' && VIRTUAL_CAM.test(d.label) ? ' (telefon/sanal)' : '';
+        const o = el('option', null, (d.label || `${base} ${i + 1}`) + tag);
         o.value = d.deviceId;
         sel.appendChild(o);
       });

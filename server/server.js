@@ -153,6 +153,9 @@ function newMessage(u, channel, extra) {
   return { id: ++msgCounter, channel, userId: u.id, name: u.name, text: '', file: null, ts: now(), ...extra };
 }
 
+// Mini oyunlar (games.js)
+const gamesApi = require('./games')({ io, history, pushMessage, newMessage, isText: (id) => isText(id), cleanText });
+
 /* ---------------- Geçici odalar ---------------- */
 function deleteTempRoom(id) {
   if (!tempRooms.has(id)) return;
@@ -368,6 +371,8 @@ io.on('connection', (socket) => {
     const result = crypto.randomInt(options.length);
     pushMessage(channel, newMessage(u, channel, { wheel: { title: cleanText(title, 100), options, result } }));
   });
+
+  gamesApi.register(socket, me);
 
   /* --- Geçici odalar --- */
   socket.on('create-room', ({ name } = {}, ack) => {
