@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Muhabbet</title>
   <link rel="stylesheet" href="style.css" />
+  <script>/* Seçili temayı sayfa çizilmeden uygula (açılışta renk sıçraması olmasın) */ try { var t = localStorage.getItem("theme"); if (t && t !== "fun") document.documentElement.dataset.theme = t; } catch (e) {}</script>
 </head>
 <body>
   <!-- Arka plan süsleri -->
@@ -142,7 +143,10 @@
   <!-- Ayarlar -->
   <div id="settings" class="modal hidden">
     <div class="modal-card">
-      <h2>⚙️ Ses Ayarları</h2>
+      <h2>⚙️ Ayarlar</h2>
+      <label>Görünüm
+        <div id="theme-picker" class="theme-picker"></div>
+      </label>
       <label>Mikrofon
         <select id="mic-select"></select>
       </label>

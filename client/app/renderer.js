@@ -2520,6 +2520,38 @@ desktop?.onHotkey((name) => {
   else if (name === 'clip') takeClip();
 });
 
+/* ---------------- Tema ---------------- */
+const THEMES = [
+  { id: 'fun', name: '🎈 Eğlenceli', colors: ['#fde2f3', '#e7e3ff', '#7c5cff', '#ff7eb6'] },
+  { id: 'serious', name: '💼 Ciddi', colors: ['#eef1f5', '#ffffff', '#2563eb', '#1f2937'] },
+  { id: 'dark', name: '🌙 Karanlık', colors: ['#17151f', '#2d2b38', '#8b7bff', '#ff7eb6'] },
+  { id: 'light', name: '☀️ Aydınlık', colors: ['#f6f7fb', '#ffffff', '#5b6cff', '#23262f'] },
+];
+function applyTheme(id) {
+  if (!THEMES.some((t) => t.id === id)) id = 'fun';
+  if (id === 'fun') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = id;
+  localStorage.setItem('theme', id);
+  renderThemePicker();
+}
+function renderThemePicker() {
+  const box = $('#theme-picker');
+  const cur = localStorage.getItem('theme') || 'fun';
+  box.replaceChildren();
+  for (const t of THEMES) {
+    const b = button('', () => applyTheme(t.id), 'theme-opt' + (t.id === cur ? ' on' : ''), t.name);
+    const sw = el('div', 'theme-swatch');
+    for (const c of t.colors) {
+      const s = el('span');
+      s.style.background = c;
+      sw.appendChild(s);
+    }
+    b.append(sw, el('span', null, t.name));
+    box.appendChild(b);
+  }
+}
+renderThemePicker();
+
 /* ---------------- Ayarlar ---------------- */
 async function fillDevices() {
   const devices = await navigator.mediaDevices.enumerateDevices();
