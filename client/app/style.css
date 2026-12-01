@@ -589,3 +589,6 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px r
 [data-theme='serious'] .chat-form #chat-input { border-radius: 8px; }
 [data-theme='serious'] .round-btn, [data-theme='serious'] .send-btn { border-radius: 8px; }
 [data-theme='serious'] .avatar { border-radius: 8px; }
+
+/* Uygulama simgesi (giriş ekranı) */
+.logo-img { width: 96px; height: 96px; display: block; margin: 0 auto; filter: drop-shadow(0 8px 20px rgba(60, 200, 220, 0.35)); }

@@ -40,6 +40,7 @@ function createWindow() {
     minHeight: 600,
     backgroundColor: '#f3e8ff',
     title: 'Muhabbet',
+    icon: path.join(__dirname, 'app', 'icon.png'), // görev çubuğu ve pencere simgesi
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
