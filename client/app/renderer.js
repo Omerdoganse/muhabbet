@@ -46,11 +46,13 @@ const S = {
   deafened: false,
   stream: null,
   screenStream: null,
+  camStream: null,
   peers: new Map(), // userId -> eş bağlantısı
   speaking: new Set(),
   volumes: JSON.parse(localStorage.getItem('volumes') || '{}'), // isim -> 0..1
   micId: localStorage.getItem('micId') || '',
   speakerId: localStorage.getItem('speakerId') || '',
+  camId: localStorage.getItem('camId') || '',
   noise: localStorage.getItem('noise') !== '0',
   settingsOpen: false,
   stage: { mode: null, user: null }, // mode: 'screen' | 'yt'
@@ -296,9 +298,20 @@ function onUsers(list) {
     if ([...after].some((id) => !before.has(id))) beep(740);
     else if ([...before].some((id) => !after.has(id))) beep(380);
   }
+  const prevUsers = S.users;
   S.users = list;
   // İzlediğim ekran paylaşımı bittiyse sahneyi kapat
   if (S.stage.mode === 'screen' && S.stage.user !== S.me && !userById(S.stage.user)?.sharing) closeStage();
+  // Odamda biri kamerasını yeni açtıysa ve sahne boşsa görüntülü konuşmayı göster
+  if (S.myVoice) {
+    const camBefore = new Set(prevUsers.filter((u) => u.camera && u.voice === S.myVoice).map((u) => u.id));
+    const newCam = list.find((u) => u.camera && u.voice === S.myVoice && u.id !== S.me && !camBefore.has(u.id));
+    if (newCam) {
+      toast(`📹 ${newCam.name} kamerasını açtı`);
+      if (!S.stage.mode) openVideo();
+    }
+  }
+  renderVideoGrid();
   renderVoiceChannels();
   renderMembers();
   renderDmList();
@@ -999,9 +1012,15 @@ function renderVoiceChannels() {
       const row = el('div', 'voice-user');
       row.append(avatarEl(u), el('span', null, u.name));
       const flags = (u.muted ? '🔇' : '') + (u.deafened ? '🙉' : '');
+      if (u.camera) {
+        const c = button('📷', (e) => { e.stopPropagation(); u.voice === S.myVoice ? openVideo() : toast('Görmek için önce o odaya gir.'); }, 'icon-btn', `${u.name} kamerası açık`);
+        c.style.marginLeft = 'auto';
+        c.style.width = c.style.height = '26px';
+        row.appendChild(c);
+      }
       if (u.sharing) {
         const s = button('🖥️', (e) => { e.stopPropagation(); watchScreen(u.id); }, 'icon-btn', `${u.name} ekranını izle`);
-        s.style.marginLeft = 'auto';
+        if (!u.camera) s.style.marginLeft = 'auto';
         s.style.width = s.style.height = '26px';
         row.appendChild(s);
       }
@@ -1031,6 +1050,7 @@ function renderVoiceChannels() {
   $('#voice-status').classList.toggle('hidden', !S.myVoice);
   $('#vs-channel').textContent = S.myVoice ? chName(S.myVoice) : '';
   $('#share-btn').classList.toggle('on', !!S.screenStream);
+  $('#cam-btn').classList.toggle('on', !!S.camStream);
   $('#yt-btn').classList.toggle('on', !!S.yt?.current);
   $('#pomo-btn').classList.toggle('on', !!S.pomo);
 }
@@ -1249,6 +1269,7 @@ async function joinVoice(ch) {
   if (S.myVoice) leaveVoice(true);
   S.myVoice = ch;
   S.socket.emit('join-voice', ch);
+  if (S.camStream) S.socket.emit('camera', true); // yeniden bağlanınca kamera açık kalsın
   startClip();
   applyMute();
   beep(660);
@@ -1258,6 +1279,7 @@ async function joinVoice(ch) {
 function leaveVoice(switching) {
   if (!S.myVoice) return;
   stopShare();
+  stopCam();
   closeStage();
   dropAllPeers();
   S.socket?.emit('leave-voice');
@@ -1280,8 +1302,10 @@ function makePeer(id, initiator) {
   const pc = new RTCPeerConnection(ICE);
   const p = {
     id, pc, audio: null, screenAudio: null, micStream: null, screen: null, micSender: null, screenSenders: [],
+    cam: null, camSenders: [], kinds: { ...(pendingMeta.get(id) || {}) },
     polite: S.me > id, makingOffer: false, ignoreOffer: false, tracksAdded: false, queue: Promise.resolve(), clipSrc: null,
   };
+  pendingMeta.delete(id);
   pc.onnegotiationneeded = async () => {
     try {
       p.makingOffer = true;
@@ -1308,19 +1332,43 @@ function makePeer(id, initiator) {
   return p;
 }
 
+// Karşı tarafa hangi yayının mikrofon, ekran ya da kamera olduğunu bildir.
+// Sinyaller sırayla gittiği için bu bilgi görüntüden önce ulaşır.
+const pendingMeta = new Map(); // henüz bağlantısı olmayan eşlerden gelen bilgiler
+function sendMeta(p) {
+  const meta = {};
+  if (S.stream) meta[S.stream.id] = 'mic';
+  if (S.screenStream) meta[S.screenStream.id] = 'screen';
+  if (S.camStream) meta[S.camStream.id] = 'cam';
+  S.socket?.emit('signal', { to: p.id, data: { meta } });
+}
+
 function addLocalTracks(p) {
   if (p.tracksAdded || !S.stream) return;
   p.tracksAdded = true;
+  sendMeta(p);
   const t = S.stream.getAudioTracks()[0];
   if (t) p.micSender = p.pc.addTrack(t, S.stream);
   if (S.screenStream) p.screenSenders = S.screenStream.getTracks().map((tr) => p.pc.addTrack(tr, S.screenStream));
+  if (S.camStream) p.camSenders = S.camStream.getVideoTracks().map((tr) => p.pc.addTrack(tr, S.camStream));
 }
 
 function onTrack(p, e) {
   const stream = e.streams[0];
   if (!stream) return;
-  const isScreen = e.track.kind === 'video' || (p.micStream && p.micStream.id !== stream.id) || (p.screen && p.screen.id === stream.id);
-  if (isScreen) {
+  // Eski sürümler bilgi göndermez: o zaman her görüntü ekran paylaşımı sayılır
+  const kind = p.kinds[stream.id]
+    || (e.track.kind === 'video' || (p.micStream && p.micStream.id !== stream.id) || (p.screen && p.screen.id === stream.id) ? 'screen' : 'mic');
+  if (kind === 'cam') {
+    p.cam = stream;
+    stream.onremovetrack = () => {
+      if (!stream.getVideoTracks().length) p.cam = null;
+      renderVideoGrid();
+    };
+    renderVideoGrid();
+    return;
+  }
+  if (kind === 'screen') {
     p.screen = stream;
     if (!p.screenAudio) {
       p.screenAudio = new Audio();
@@ -1350,6 +1398,11 @@ function onTrack(p, e) {
 function onSignal({ from, data }) {
   if (!S.myVoice || !S.stream) return;
   let p = S.peers.get(from);
+  if (data.meta) {
+    if (p) Object.assign(p.kinds, data.meta);
+    else pendingMeta.set(from, { ...(pendingMeta.get(from) || {}), ...data.meta });
+    return;
+  }
   if (!p) {
     if (data.description?.type !== 'offer') return;
     p = makePeer(from, false);
@@ -1389,6 +1442,7 @@ function closePeer(id) {
   p.clipSrc?.disconnect();
   S.peers.delete(id);
   setSpeaking(id, false);
+  renderVideoGrid();
 }
 function dropAllPeers() {
   [...S.peers.keys()].forEach(closePeer);
@@ -1468,7 +1522,9 @@ async function startShare() {
     v.onended = stopShare;
   }
   for (const p of S.peers.values()) {
-    if (p.tracksAdded) p.screenSenders = stream.getTracks().map((t) => p.pc.addTrack(t, stream));
+    if (!p.tracksAdded) continue;
+    sendMeta(p);
+    p.screenSenders = stream.getTracks().map((t) => p.pc.addTrack(t, stream));
   }
   S.socket.emit('sharing', true);
   // Önizleme için birkaç saniyede bir küçük görüntü gönder
@@ -1529,6 +1585,131 @@ function watchScreen(userId) {
   for (const p of S.peers.values()) applyPeerAudio(p);
 }
 
+/* ---------------- Görüntülü konuşma (kamera) ---------------- */
+function camErrorText(err) {
+  switch (err.name) {
+    case 'NotAllowedError': return 'Kamera izni yok. Windows Ayarlar > Gizlilik > Kamera kısmından masaüstü uygulamalarına izin ver.';
+    case 'NotFoundError': return 'Bu bilgisayarda kamera bulunamadı.';
+    case 'NotReadableError': return 'Kamera başka bir uygulamada (ör. Zoom, Discord) açık olabilir.';
+    default: return err.message;
+  }
+}
+const camConstraints = () => ({
+  width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 },
+  deviceId: S.camId ? { ideal: S.camId } : undefined,
+});
+
+async function startCam() {
+  if (!S.myVoice) return toast('Görüntülü konuşmak için önce bir ses odasına gir.');
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: camConstraints() });
+  } catch (err) {
+    return toast('Kameraya erişilemedi: ' + camErrorText(err), 6000);
+  }
+  if (!S.myVoice) return stream.getTracks().forEach((t) => t.stop());
+  S.camStream = stream;
+  const v = stream.getVideoTracks()[0];
+  v.contentHint = 'motion';
+  v.onended = stopCam;
+  for (const p of S.peers.values()) {
+    if (!p.tracksAdded) continue;
+    sendMeta(p);
+    p.camSenders = [p.pc.addTrack(v, stream)];
+  }
+  S.socket.emit('camera', true);
+  openVideo();
+  renderVoiceChannels();
+}
+
+function stopCam() {
+  if (!S.camStream) return;
+  S.camStream.getTracks().forEach((t) => t.stop());
+  S.camStream = null;
+  for (const p of S.peers.values()) {
+    for (const s of p.camSenders) {
+      try { p.pc.removeTrack(s); } catch {}
+    }
+    p.camSenders = [];
+  }
+  S.socket?.emit('camera', false);
+  renderVideoGrid();
+  renderVoiceChannels();
+}
+$('#cam-btn').onclick = () => (S.camStream ? stopCam() : startCam());
+
+// Ayarlardan kamera değişince açık görüntüyü yeni kamerayla değiştir
+async function restartCam() {
+  if (!S.camStream) return;
+  const stream = await navigator.mediaDevices.getUserMedia({ video: camConstraints() });
+  const track = stream.getVideoTracks()[0];
+  for (const p of S.peers.values()) for (const s of p.camSenders) await s.replaceTrack(track);
+  S.camStream.getTracks().forEach((t) => t.stop());
+  track.onended = stopCam;
+  S.camStream = stream;
+  renderVideoGrid(true);
+}
+
+// Kamerası açık olanlar: ben + aynı odada görüntüsü gelmiş olanlar
+function videoPeople() {
+  const list = [];
+  if (S.camStream) list.push({ id: S.me, name: S.myName + ' (sen)', stream: S.camStream, me: true });
+  for (const u of S.users) {
+    if (u.id === S.me || u.voice !== S.myVoice || !u.camera) continue;
+    const p = S.peers.get(u.id);
+    list.push({ id: u.id, name: u.name, stream: p?.cam || null });
+  }
+  return list;
+}
+
+function openVideo() {
+  if (!S.myVoice) return;
+  if (S.stage.mode && S.stage.mode !== 'video') {
+    return toast('📹 Görüntülü konuşma açık. Görmek için ses listesindeki 📷 simgesine tıkla.');
+  }
+  openStage('video');
+  renderVideoGrid();
+}
+
+const tiles = new Map(); // kişi -> kutucuk (görüntü titremesin diye yeniden kullanılır)
+function renderVideoGrid(force) {
+  if (S.stage.mode !== 'video') return;
+  const people = videoPeople();
+  if (!people.length) return closeStage();
+  $('#stage-title').textContent = `📹 Görüntülü konuşma · ${people.length} kamera`;
+  const actions = $('#stage-actions');
+  actions.replaceChildren(button(S.camStream ? '📷 Kameramı kapat' : '📷 Kameramı aç', () => (S.camStream ? stopCam() : startCam()), 'btn-ghost'));
+  const grid = $('#video-grid');
+  for (const [id, t] of tiles) {
+    if (!people.some((x) => x.id === id)) {
+      t.querySelector('video').srcObject = null;
+      t.remove();
+      tiles.delete(id);
+    }
+  }
+  for (const person of people) {
+    let t = tiles.get(person.id);
+    if (!t) {
+      t = el('div', 'tile' + (person.me ? ' me' : ''));
+      t.dataset.speak = person.id;
+      const v = el('video');
+      v.autoplay = true;
+      v.muted = true; // ses zaten ayrı geliyor
+      v.playsInline = true;
+      t.append(v, el('div', 'tname', person.name), el('div', 'twait', 'Görüntü geliyor…'));
+      tiles.set(person.id, t);
+    }
+    t.classList.toggle('speaking', S.speaking.has(person.id));
+    const v = t.querySelector('video');
+    if (force || v.srcObject !== person.stream) {
+      v.srcObject = person.stream;
+      if (person.stream) v.play().catch(() => {});
+    }
+    t.querySelector('.twait').classList.toggle('hidden', !!person.stream);
+    grid.appendChild(t);
+  }
+}
+
 /* ---------------- Sahne ---------------- */
 function openStage(mode, user) {
   if (S.stage.mode === 'yt' && mode !== 'yt') destroyYtPlayer();
@@ -1536,6 +1717,7 @@ function openStage(mode, user) {
   $('#stage').classList.remove('hidden');
   $('#stage-pip').classList.toggle('hidden', mode !== 'screen' || !document.pictureInPictureEnabled);
   $('#stage-video').classList.toggle('hidden', mode !== 'screen');
+  $('#video-grid').classList.toggle('hidden', mode !== 'video');
   $('#yt-wrap').classList.toggle('hidden', mode !== 'yt');
   $('#yt-panel').classList.toggle('hidden', mode !== 'yt');
 }
@@ -1548,6 +1730,9 @@ function closeStage() {
   $('#stage').classList.add('hidden');
   const v = $('#stage-video');
   v.srcObject = null;
+  for (const t of tiles.values()) t.querySelector('video').srcObject = null;
+  tiles.clear();
+  $('#video-grid').replaceChildren();
   for (const p of S.peers.values()) applyPeerAudio(p);
 }
 $('#stage-close').onclick = closeStage;
@@ -2020,6 +2205,7 @@ async function fillDevices() {
   };
   fill($('#mic-select'), 'audioinput', S.micId);
   fill($('#speaker-select'), 'audiooutput', S.speakerId);
+  fill($('#cam-select'), 'videoinput', S.camId);
 }
 
 $('#settings-btn').onclick = async () => {
@@ -2043,6 +2229,11 @@ $('#mic-select').onchange = (e) => {
   S.micId = e.target.value;
   localStorage.setItem('micId', S.micId);
   restartMic().catch((err) => toast('Mikrofon değiştirilemedi: ' + micErrorText(err)));
+};
+$('#cam-select').onchange = (e) => {
+  S.camId = e.target.value;
+  localStorage.setItem('camId', S.camId);
+  restartCam().catch((err) => toast('Kamera değiştirilemedi: ' + camErrorText(err)));
 };
 $('#speaker-select').onchange = (e) => {
   S.speakerId = e.target.value;

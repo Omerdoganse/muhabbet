@@ -57,6 +57,7 @@
         </div>
         <div id="pomo-bar" class="pomo-bar hidden"></div>
         <div class="vs-tools">
+          <button id="cam-btn" class="tool-btn" title="Kameranı aç (görüntülü konuşma)">📷</button>
           <button id="share-btn" class="tool-btn" title="Ekranını paylaş">🖥️</button>
           <button id="yt-btn" class="tool-btn" title="Birlikte izle / dinle (YouTube)">📺</button>
           <button id="pomo-btn" class="tool-btn" title="Pomodoro (ortak çalışma)">🍅</button>
@@ -101,6 +102,7 @@
         </div>
         <div id="stage-body" class="stage-body">
           <video id="stage-video" class="hidden" autoplay playsinline muted></video>
+          <div id="video-grid" class="video-grid hidden"></div>
           <div id="yt-wrap" class="hidden"><div id="yt-player"></div></div>
         </div>
         <div id="yt-panel" class="yt-panel hidden">
@@ -142,6 +144,9 @@
       <h2>⚙️ Ses Ayarları</h2>
       <label>Mikrofon
         <select id="mic-select"></select>
+      </label>
+      <label>Kamera
+        <select id="cam-select"></select>
       </label>
       <label>Hoparlör
         <select id="speaker-select"></select>

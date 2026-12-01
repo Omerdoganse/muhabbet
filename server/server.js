@@ -43,7 +43,7 @@ let msgCounter = 0;
 
 const now = () => Date.now();
 const publicUser = (u) => ({
-  id: u.id, name: u.name, voice: u.voice, muted: u.muted, deafened: u.deafened, sharing: u.sharing, status: u.status,
+  id: u.id, name: u.name, voice: u.voice, muted: u.muted, deafened: u.deafened, sharing: u.sharing, camera: u.camera, status: u.status,
 });
 const userList = () => [...users.values()].map(publicUser);
 const broadcastUsers = () => io.emit('users', userList());
@@ -249,6 +249,7 @@ function leaveVoice(socket) {
   socket.leave('v:' + ch);
   u.voice = null;
   u.sharing = false;
+  u.camera = false;
   u.frame = null;
   if (!voiceMembers(ch).length) {
     stopRoomExtras(ch);
@@ -287,7 +288,7 @@ io.on('connection', (socket) => {
   socket.on('hello', ({ name } = {}) => {
     name = String(name || '').trim().slice(0, 24) || 'Anonim';
     users.set(socket.id, {
-      id: socket.id, name, voice: null, muted: false, deafened: false, sharing: false, status: null, frame: null,
+      id: socket.id, name, voice: null, muted: false, deafened: false, sharing: false, camera: false, status: null, frame: null,
     });
     socket.emit('init', { you: socket.id, ...channelList(), users: userList(), history, now: now() });
     broadcastUsers();
@@ -412,6 +413,14 @@ io.on('connection', (socket) => {
     if (!u || !u.voice) return;
     u.sharing = !!on;
     if (!on) u.frame = null;
+    broadcastUsers();
+  });
+
+  // Görüntülü konuşma: kameranın açık olduğunu herkese bildir (görüntü sunucudan geçmez)
+  socket.on('camera', (on) => {
+    const u = me();
+    if (!u || !u.voice) return;
+    u.camera = !!on;
     broadcastUsers();
   });
 
