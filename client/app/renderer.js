@@ -2526,6 +2526,9 @@ const THEMES = [
   { id: 'serious', name: '💼 Ciddi', colors: ['#eef1f5', '#ffffff', '#2563eb', '#1f2937'] },
   { id: 'dark', name: '🌙 Karanlık', colors: ['#17151f', '#2d2b38', '#8b7bff', '#ff7eb6'] },
   { id: 'light', name: '☀️ Aydınlık', colors: ['#f6f7fb', '#ffffff', '#5b6cff', '#23262f'] },
+  { id: 'edge', name: '◼️ Keskin Gece', colors: ['#07080b', '#181c25', '#00d4ff', '#ff2e88'] },
+  { id: 'brutal', name: '⬜ Keskin Beyaz', colors: ['#f2efe6', '#ffe14d', '#ff4d00', '#111111'] },
+  { id: 'terminal', name: '🟩 Terminal', colors: ['#000000', '#0a140a', '#39ff14', '#1d3d1a'] },
 ];
 function applyTheme(id) {
   if (!THEMES.some((t) => t.id === id)) id = 'fun';

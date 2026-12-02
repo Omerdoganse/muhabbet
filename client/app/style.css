@@ -541,18 +541,19 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px r
 [data-theme] .user-panel { background: var(--surface-2); }
 [data-theme] .chat-header { border-bottom-color: var(--border); }
 [data-theme] .missed, [data-theme] .game-pick { background: var(--surface-2); }
-[data-theme='dark'] .word-chip { background: var(--b-yellow); }
-[data-theme='dark'] .icon-btn.off { background: rgba(255, 92, 122, 0.18); }
-[data-theme='dark'] .voice-status { background: rgba(47, 201, 138, 0.12); }
-[data-theme='dark'] .vs-title { color: var(--green); }
-[data-theme='dark'] .modal { background: rgba(0, 0, 0, 0.55); }
-[data-theme='dark'] input, [data-theme='dark'] select, [data-theme='dark'] textarea { background: var(--surface); color: var(--text); }
-[data-theme='dark'] .file-card:hover { background: var(--surface-2); }
-[data-theme='dark'] .msg-time, [data-theme='dark'] .hint { color: var(--muted); }
-[data-theme='dark'] ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); }
+[data-theme='dark'] .word-chip, :is([data-theme='edge'],[data-theme='terminal']) .word-chip { background: var(--b-yellow); }
+[data-theme='dark'] .icon-btn.off, :is([data-theme='edge'],[data-theme='terminal']) .icon-btn.off { background: rgba(255, 92, 122, 0.18); }
+[data-theme='dark'] .voice-status, :is([data-theme='edge'],[data-theme='terminal']) .voice-status { background: rgba(47, 201, 138, 0.12); }
+[data-theme='dark'] .vs-title, :is([data-theme='edge'],[data-theme='terminal']) .vs-title { color: var(--green); }
+[data-theme='dark'] .modal, :is([data-theme='edge'],[data-theme='terminal']) .modal { background: rgba(0, 0, 0, 0.55); }
+:is([data-theme='dark'],[data-theme='edge'],[data-theme='terminal']) :is(input, select, textarea) { background: var(--surface); color: var(--text); }
+[data-theme='dark'] .file-card:hover, :is([data-theme='edge'],[data-theme='terminal']) .file-card:hover { background: var(--surface-2); }
+[data-theme='dark'] .msg-time, [data-theme='dark'] .hint, :is([data-theme='edge'],[data-theme='terminal']) :is(.msg-time, .hint) { color: var(--muted); }
+[data-theme='dark'] ::-webkit-scrollbar-thumb, :is([data-theme='edge'],[data-theme='terminal']) ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); }
 
 /* Ayarlardaki tema seçici */
 .theme-picker { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.theme-picker .theme-opt:nth-child(n + 5) .theme-swatch { border-radius: 0; }
 .theme-opt {
   border: 2px solid var(--border); background: var(--surface); color: var(--text); border-radius: 14px; padding: 8px 4px;
   font-size: 12px; font-weight: 700; display: flex; flex-direction: column; align-items: center; gap: 6px;
@@ -589,6 +590,86 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px r
 [data-theme='serious'] .chat-form #chat-input { border-radius: 8px; }
 [data-theme='serious'] .round-btn, [data-theme='serious'] .send-btn { border-radius: 8px; }
 [data-theme='serious'] .avatar { border-radius: 8px; }
+
+/* =================== KESKİN KENARLI TEMALAR =================== */
+/* ---- ◼️ Keskin Gece: siyah zemin, neon mavi ---- */
+[data-theme='edge'] {
+  --text: #e6edf7; --muted: #7d8799; --accent: #00d4ff; --accent-2: #ff2e88; --accent-3: #00d4ff;
+  --green: #22e584; --red: #ff3b5c;
+  --panel: #12151c; --hover: rgba(0, 212, 255, 0.07); --active: rgba(0, 212, 255, 0.16);
+  --radius: 0px; --shadow: none;
+  --bg: #07080b; --surface: #181c25; --surface-2: #1e2330; --border: #2a3142;
+  --b-blue: #13303d; --b-yellow: #3a3414; --b-pink: #3d1426; --b-purple: #26203f; --b-green: #123a28; --b-orange: #3d2614;
+}
+/* ---- ⬜ Keskin Beyaz: kalın siyah çizgiler, sert gölgeler ---- */
+[data-theme='brutal'] {
+  --text: #111111; --muted: #555555; --accent: #ff4d00; --accent-2: #111111; --accent-3: #0066ff;
+  --green: #00a855; --red: #e60023;
+  --panel: #ffffff; --hover: #fff3b0; --active: #ffe14d;
+  --radius: 0px; --shadow: 4px 4px 0 #111111;
+  --bg: #f2efe6; --surface: #ffffff; --surface-2: #f7f4ec; --border: #111111;
+  --b-blue: #dbe9ff; --b-yellow: #fff3b0; --b-pink: #ffd6e0; --b-purple: #e6dcff; --b-green: #ccf2dc; --b-orange: #ffe0c7;
+}
+/* ---- 🟩 Terminal: yeşil yazı, siyah ekran ---- */
+[data-theme='terminal'] {
+  --text: #b6ffb0; --muted: #4f9a4a; --accent: #39ff14; --accent-2: #39ff14; --accent-3: #00ffaa;
+  --green: #39ff14; --red: #ff4040;
+  --panel: #050a05; --hover: rgba(57, 255, 20, 0.07); --active: rgba(57, 255, 20, 0.16);
+  --radius: 0px; --shadow: none;
+  --bg: #000000; --surface: #0a140a; --surface-2: #0f1d0f; --border: #1d3d1a;
+  --b-blue: #0c1f12; --b-yellow: #1b2209; --b-pink: #241010; --b-purple: #131a1f; --b-green: #0e2a0b; --b-orange: #22180a;
+}
+
+/* Hepsinde ortak: köşe yok, süs yok, zıplama yok */
+:is([data-theme='edge'],[data-theme='brutal'],[data-theme='terminal']) *,
+:is([data-theme='edge'],[data-theme='brutal'],[data-theme='terminal']) *::before,
+:is([data-theme='edge'],[data-theme='brutal'],[data-theme='terminal']) *::after { border-radius: 0 !important; }
+:is([data-theme='edge'],[data-theme='brutal'],[data-theme='terminal']) .decor { display: none; }
+:is([data-theme='edge'],[data-theme='brutal'],[data-theme='terminal']) .login { background: var(--bg); }
+:is([data-theme='edge'],[data-theme='brutal'],[data-theme='terminal']) .brand { background: none; color: var(--accent); letter-spacing: 1px; }
+:is([data-theme='edge'],[data-theme='brutal'],[data-theme='terminal']) :is(.mascot, .empty .big, .msg, .card, .modal-card) { animation: none; }
+:is([data-theme='edge'],[data-theme='brutal'],[data-theme='terminal']) :is(.channel, .member, .round-btn, .send-btn, .tool-btn, .icon-btn, .btn-primary):hover { transform: none; }
+:is([data-theme='edge'],[data-theme='brutal'],[data-theme='terminal']) :is(.panel, .login-card) { backdrop-filter: none; }
+:is([data-theme='edge'],[data-theme='brutal'],[data-theme='terminal']) .btn-primary,
+:is([data-theme='edge'],[data-theme='brutal'],[data-theme='terminal']) .send-btn { background: var(--accent); box-shadow: none; }
+:is([data-theme='edge'],[data-theme='brutal'],[data-theme='terminal']) :is(.meter, .noise) { background: var(--surface-2); }
+:is([data-theme='edge'],[data-theme='brutal'],[data-theme='terminal']) .temp-tag { background: var(--active); color: var(--text); }
+:is([data-theme='edge'],[data-theme='brutal'],[data-theme='terminal']) .btn-ghost { border-color: var(--border); }
+:is([data-theme='edge'],[data-theme='terminal']) .members { background: var(--panel); }
+:is([data-theme='edge'],[data-theme='brutal'],[data-theme='terminal']) #new-room-btn { background: var(--accent); color: #000; }
+[data-theme='terminal'] .bubble { background: var(--surface) !important; }
+[data-theme='terminal'] .msg-name { color: var(--accent-3) !important; }
+
+/* Keskin Gece: paneller ince çizgiyle ayrılır, aktif kanalda neon şerit */
+[data-theme='edge'] .main { padding: 0; gap: 1px; background: var(--border); }
+[data-theme='edge'] .panel { box-shadow: none; }
+[data-theme='edge'] :is(.bubble, .card, .file-card, .modal-card, .tool-btn, .chip) { box-shadow: none; border: 1px solid var(--border); }
+[data-theme='edge'] .channel.active { box-shadow: inset 3px 0 0 var(--accent); }
+[data-theme='edge'] .btn-primary, [data-theme='edge'] .send-btn { color: #001018; }
+[data-theme='edge'] .sidebar { background: #0d1016; }
+
+/* Keskin Beyaz: her şey kalın siyah çerçeveli, gölge kaymış */
+[data-theme='brutal'] .main { gap: 14px; padding: 14px; }
+[data-theme='brutal'] .panel { border: 2px solid #111; box-shadow: 5px 5px 0 #111; }
+[data-theme='brutal'] :is(.bubble, .card, .file-card, .modal-card, .login-card) { border: 2px solid #111; box-shadow: 3px 3px 0 #111; }
+[data-theme='brutal'] :is(.tool-btn, .round-btn, .send-btn, .btn-primary, .chip, .mini-btn) { border: 2px solid #111; box-shadow: 2px 2px 0 #111; }
+[data-theme='brutal'] :is(.tool-btn, .round-btn, .send-btn, .btn-primary, .mini-btn):active { transform: translate(2px, 2px); box-shadow: none; }
+[data-theme='brutal'] :is(input, select, textarea) { border: 2px solid #111 !important; }
+[data-theme='brutal'] .btn-primary, [data-theme='brutal'] .send-btn { color: #fff; }
+[data-theme='brutal'] .channel.active { background: var(--active); color: #111; outline: 2px solid #111; }
+[data-theme='brutal'] .chat-header { border-bottom: 2px solid #111; }
+[data-theme='brutal'] .sidebar { background: #ffe14d; }
+[data-theme='brutal'] .brand { color: #111; text-transform: uppercase; }
+
+/* Terminal: tek tip yazı, yeşil çizgiler, hafif parlama */
+[data-theme='terminal'] body, [data-theme='terminal'] :is(button, input, select, textarea) { font-family: 'Cascadia Mono', Consolas, 'DejaVu Sans Mono', monospace; }
+[data-theme='terminal'] .main { padding: 0; gap: 1px; background: var(--border); }
+[data-theme='terminal'] .panel { box-shadow: none; }
+[data-theme='terminal'] :is(.bubble, .card, .file-card, .modal-card, .tool-btn, .chip, .login-card) { box-shadow: none; border: 1px solid var(--border); }
+[data-theme='terminal'] .brand, [data-theme='terminal'] .channel.active { text-shadow: 0 0 6px rgba(57, 255, 20, 0.6); }
+[data-theme='terminal'] .channel.active { box-shadow: inset 3px 0 0 var(--accent); }
+[data-theme='terminal'] .btn-primary, [data-theme='terminal'] .send-btn { color: #000; }
+[data-theme='terminal'] .channel::before { content: '> '; color: var(--muted); }
 
 /* Uygulama simgesi (giriş ekranı) */
 .logo-img { width: 96px; height: 96px; display: block; margin: 0 auto; filter: drop-shadow(0 8px 20px rgba(60, 200, 220, 0.35)); }
