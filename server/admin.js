@@ -29,6 +29,8 @@ module.exports = function setupAdmin({ io, users, history, wallet, file, stats, 
   }
   const lower = (n) => String(n).trim().toLocaleLowerCase('tr');
   const isBanned = (name) => data.banned.includes(lower(name));
+  const REPENT_DEFAULT = 'Ben bir günahkarım Allahım affet beni affet';
+  const repentText = () => data.repent || REPENT_DEFAULT;
 
   function makeAdmin(u, socket) {
     u.admin = true;
@@ -96,10 +98,17 @@ module.exports = function setupAdmin({ io, users, history, wallet, file, stats, 
         io.emit('announce', { text, by: u.name });
         return { ok: true };
       }
+      // Küfür yazılınca mesajın yerine geçecek cümle (boş bırakılırsa varsayılana döner)
+      case 'repent': {
+        const text = cleanText(d.text, 200);
+        data.repent = text || null;
+        save();
+        return { ok: true, repent: repentText() };
+      }
       case 'stats':
         return { ok: true, ...stats.report() };
       case 'info':
-        return { ok: true, players: wallet.all(), banned: data.banned, online: [...users.values()].map((x) => x.name) };
+        return { ok: true, players: wallet.all(), banned: data.banned, online: [...users.values()].map((x) => x.name), repent: repentText(), repentDefault: REPENT_DEFAULT };
       default:
         return { error: 'Bilinmeyen işlem.' };
     }
@@ -108,6 +117,7 @@ module.exports = function setupAdmin({ io, users, history, wallet, file, stats, 
   return {
     ready,
     isBanned,
+    repentText,
     register(socket, me) {
       const reply = (ack, r) => typeof ack === 'function' && ack(r);
       socket.on('admin-status', (ack) => reply(ack, { configured: configured(), canSetup: canSetup() }));

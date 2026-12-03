@@ -303,6 +303,15 @@ function apManage(body) {
     toast('Duyuru gönderildi');
   }, 'btn-primary small'));
 
+  // 😇 Küfür yazılınca mesajın yerine geçecek cümle
+  const rep = inputEl('Küfür yazan kişinin mesajı yerine ne yazsın?', r.repent || '', 200);
+  const repRow = el('div', 'adm-line');
+  repRow.append(
+    rep,
+    button('💾 Kaydet', () => apDo({ action: 'repent', text: rep.value }, 'Küfür cümlesi kaydedildi'), 'btn-primary small'),
+    button('↺', () => apDo({ action: 'repent', text: '' }, 'Varsayılan cümleye dönüldü'), 'chip', `Varsayılana dön: "${r.repentDefault || ''}"`),
+  );
+
   const bans = el('div', 'chips');
   if (!r.banned.length) bans.appendChild(el('span', 'hint', 'Yasaklı kimse yok.'));
   for (const b of r.banned) bans.appendChild(button(`${b} ✖`, () => apDo({ action: 'unban', name: b }, `${b} yasağı kaldırıldı`), 'chip', 'Yasağı kaldır'));
@@ -318,6 +327,8 @@ function apManage(body) {
 
   body.append(
     el('div', 'adm-title', '📢 Duyuru'), annRow,
+    el('div', 'adm-title', '😇 Küfür yazılınca mesajın yerine yazılacak cümle'), repRow,
+    el('p', 'hint', 'Biri sohbette ya da özel mesajda küfür ederse mesajının tamamı bu cümleye dönüşür. Boş bırakıp kaydedersen varsayılana döner.'),
     el('div', 'adm-title', '⛔ Yasaklılar (tıkla: yasağı kaldır)'), bans,
     el('div', 'adm-title', '⚠️ Dikkat'), danger,
     el('p', 'hint', 'Mesaj silmek için sohbette mesajın üstüne gel ve 🗑 düğmesine bas.'),

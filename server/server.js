@@ -144,11 +144,10 @@ function cleanFile(f) {
 // Küfür filtresi (profanity.js): mesaj, durum, anket, oda adı… hepsi buradan geçer
 const { censor, hasProfanity } = require('./profanity');
 const cleanText = (t, max = 2000) => censor(String(t || '').trim().slice(0, max));
-// Sohbette küfür yazılırsa mesajın tamamı bu cümleye dönüşür
-const REPENT = 'Ben bir günahkarım Allahım affet beni affet';
+// Sohbette küfür yazılırsa mesajın tamamı admin panelinden ayarlanan cümleye dönüşür
 const chatText = (t) => {
   const raw = String(t || '').trim().slice(0, 2000);
-  return hasProfanity(raw) ? REPENT : raw;
+  return hasProfanity(raw) ? adminApi.repentText() : raw;
 };
 // Küfürlü kullanıcı adı yerine verilen isim (aynı anda birden çoksa numaralanır)
 function sinnerName() {
