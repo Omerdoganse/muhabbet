@@ -144,6 +144,12 @@ function cleanFile(f) {
 // Küfür filtresi (profanity.js): mesaj, durum, anket, oda adı… hepsi buradan geçer
 const { censor, hasProfanity } = require('./profanity');
 const cleanText = (t, max = 2000) => censor(String(t || '').trim().slice(0, max));
+// Sohbette küfür yazılırsa mesajın tamamı bu cümleye dönüşür
+const REPENT = 'Ben bir günahkarım Allahım affet beni affet';
+const chatText = (t) => {
+  const raw = String(t || '').trim().slice(0, 2000);
+  return hasProfanity(raw) ? REPENT : raw;
+};
 // Küfürlü kullanıcı adı yerine verilen isim (aynı anda birden çoksa numaralanır)
 function sinnerName() {
   const taken = new Set([...users.values()].map((x) => x.name));
@@ -368,7 +374,7 @@ io.on('connection', (socket) => {
   /* --- Yazılı sohbet --- */
   socket.on('chat', ({ channel, text, file } = {}) => {
     const u = me();
-    text = cleanText(text);
+    text = chatText(text);
     file = cleanFile(file);
     if (!u || (!text && !file) || !isText(channel)) return;
     pushMessage(channel, newMessage(u, channel, { text, file }));
@@ -379,7 +385,7 @@ io.on('connection', (socket) => {
   socket.on('dm', ({ to, text, file } = {}) => {
     const a = me();
     const b = users.get(to);
-    text = cleanText(text);
+    text = chatText(text);
     file = cleanFile(file);
     if (!a || !b || (!text && !file)) return;
     const msg = { id: ++msgCounter, from: a.id, fromName: a.name, to: b.id, toName: b.name, text, file, ts: now() };
