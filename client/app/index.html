@@ -158,8 +158,12 @@
         <select id="speaker-select"></select>
       </label>
       <label class="check"><input type="checkbox" id="noise-check" checked /> Gürültü engelleme ve yankı iptali</label>
-      <label>Mikrofon seviyesi
+      <label>Giriş seviyesi (mikrofonun ne kadar yüksek gider) <b id="in-vol-val" class="level-val"></b>
+        <input type="range" id="in-vol" class="level" min="0" max="200" step="5" />
         <div class="meter"><div id="mic-meter"></div></div>
+      </label>
+      <label>Çıkış seviyesi (arkadaşlarını ne kadar yüksek duyarsın) <b id="out-vol-val" class="level-val"></b>
+        <input type="range" id="out-vol" class="level" min="0" max="100" step="5" />
       </label>
       <label>Özel mesajı engellenenler (tıkla: engeli kaldır)
         <div id="blocked-list" class="chips"></div>

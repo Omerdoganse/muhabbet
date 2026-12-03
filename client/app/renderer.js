@@ -53,6 +53,8 @@ const S = {
   volumes: JSON.parse(localStorage.getItem('volumes') || '{}'), // isim -> 0..1
   micId: localStorage.getItem('micId') || '',
   speakerId: localStorage.getItem('speakerId') || '',
+  inVol: Number(localStorage.getItem('inVol') ?? 100) / 100, // mikrofon (giriş) seviyesi, 0-2
+  outVol: Number(localStorage.getItem('outVol') ?? 100) / 100, // hoparlör (çıkış) seviyesi, 0-1
   camId: localStorage.getItem('camId') || '',
   noise: localStorage.getItem('noise') !== '0',
   settingsOpen: false,
@@ -1504,23 +1506,36 @@ async function restartMic() {
     S.stream = old;
     throw err;
   }
-  const track = S.stream.getAudioTracks()[0];
-  for (const p of S.peers.values()) {
-    if (p.micSender) await p.micSender.replaceTrack(track);
-  }
+  // Gönderilen iz aynı kalır; sadece yükselticinin girişi yeni mikrofona bağlanır
+  startAnalyser();
   old.getTracks().forEach((t) => t.stop());
   applyMute();
-  startAnalyser();
 }
 
-let meterTimer, srcNode;
+// Giden ses: mikrofon -> yükseltici (giriş seviyesi) -> diğerlerine gönderilen iz.
+// Gönderilen iz mikrofon değişse de aynı kalır.
+let sendGain, sendDest;
+function micOut() {
+  const ctx = audioCtx();
+  if (!sendDest) {
+    sendGain = ctx.createGain();
+    sendDest = ctx.createMediaStreamDestination();
+    sendGain.connect(sendDest);
+  }
+  sendGain.gain.value = S.inVol;
+  return sendDest.stream;
+}
+
+let meterTimer, srcNode, analyser;
 function startAnalyser() {
   stopAnalyser();
   const ctx = audioCtx();
+  micOut();
   srcNode = ctx.createMediaStreamSource(S.stream);
-  const analyser = ctx.createAnalyser();
+  srcNode.connect(sendGain);
+  analyser = ctx.createAnalyser();
   analyser.fftSize = 512;
-  srcNode.connect(analyser);
+  sendGain.connect(analyser);
   if (clip.mix) srcNode.connect(clip.mix);
   const buf = new Float32Array(analyser.fftSize);
   let speaking = false;
@@ -1546,6 +1561,8 @@ function stopAnalyser() {
   clearInterval(meterTimer);
   srcNode?.disconnect();
   srcNode = null;
+  if (analyser) sendGain?.disconnect(analyser);
+  analyser = null;
   if (S.me && S.speaking.has(S.me)) {
     S.socket?.emit('speaking', false);
     setSpeaking(S.me, false);
@@ -1632,7 +1649,7 @@ function makePeer(id, initiator) {
 const pendingMeta = new Map(); // henüz bağlantısı olmayan eşlerden gelen bilgiler
 function sendMeta(p) {
   const meta = {};
-  if (S.stream) meta[S.stream.id] = 'mic';
+  if (S.stream) meta[micOut().id] = 'mic';
   if (S.screenStream) meta[S.screenStream.id] = 'screen';
   if (S.camStream) meta[S.camStream.id] = 'cam';
   S.socket?.emit('signal', { to: p.id, data: { meta } });
@@ -1642,8 +1659,9 @@ function addLocalTracks(p) {
   if (p.tracksAdded || !S.stream) return;
   p.tracksAdded = true;
   sendMeta(p);
-  const t = S.stream.getAudioTracks()[0];
-  if (t) p.micSender = p.pc.addTrack(t, S.stream);
+  const out = micOut();
+  const t = out.getAudioTracks()[0];
+  if (t) p.micSender = p.pc.addTrack(t, out);
   if (S.screenStream) p.screenSenders = S.screenStream.getTracks().map((tr) => p.pc.addTrack(tr, S.screenStream));
   if (S.camStream) p.camSenders = S.camStream.getVideoTracks().map((tr) => p.pc.addTrack(tr, S.camStream));
 }
@@ -1748,7 +1766,7 @@ function applyPeerAudio(p) {
   const vol = u ? S.volumes[u.name] ?? 1 : 1;
   for (const a of [p.audio, p.screenAudio]) {
     if (!a) continue;
-    a.volume = vol;
+    a.volume = Math.min(1, vol * S.outVol);
     if (S.speakerId && a.setSinkId && a.sinkId !== S.speakerId) a.setSinkId(S.speakerId).catch(() => {});
   }
   if (p.audio) p.audio.muted = S.deafened;
@@ -2612,6 +2630,24 @@ $('#speaker-select').onchange = (e) => {
   localStorage.setItem('speakerId', S.speakerId);
   for (const p of S.peers.values()) applyPeerAudio(p);
 };
+function levelSlider(input, label, key, apply) {
+  const show = () => (label.textContent = '%' + input.value);
+  input.value = Math.round(S[key] * 100);
+  show();
+  input.oninput = () => {
+    S[key] = input.value / 100;
+    localStorage.setItem(key, input.value);
+    show();
+    apply();
+  };
+}
+levelSlider($('#in-vol'), $('#in-vol-val'), 'inVol', () => {
+  if (sendGain) sendGain.gain.value = S.inVol;
+});
+levelSlider($('#out-vol'), $('#out-vol-val'), 'outVol', () => {
+  for (const p of S.peers.values()) applyPeerAudio(p);
+});
+
 $('#noise-check').onchange = (e) => {
   S.noise = e.target.checked;
   localStorage.setItem('noise', S.noise ? '1' : '0');
