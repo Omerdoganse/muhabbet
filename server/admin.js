@@ -1,25 +1,20 @@
 // Admin yetkileri: şifreyle giriş, para verme/alma, atma, yasaklama, mesaj silme, duyuru.
 // Şifre: sunucuda ADMIN_PASSWORD ortam değişkeni varsa o geçerli (canlı sunucu için).
 // Yoksa ilk kez "admin şifresi belirle" diyen kişinin şifresi kaydedilir (admin.json, şifrenin kendisi değil özeti).
-const fs = require('fs');
-const path = require('path');
 const crypto = require('crypto');
+const createStore = require('./store');
 
 module.exports = function setupAdmin({ io, users, history, wallet, file, broadcastUsers, cleanText }) {
+  const store = createStore(file);
   let data = { salt: null, hash: null, tokens: [], banned: [] };
-  try {
-    data = { ...data, ...JSON.parse(fs.readFileSync(file, 'utf8')) };
-  } catch {}
-  const save = () => {
-    try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, JSON.stringify(data));
-    } catch (e) {
-      console.log('Admin ayarı kaydedilemedi:', e.message);
-    }
-  };
+  const ready = store.load().then((d) => {
+    if (d && typeof d === 'object') data = { ...data, ...d };
+  });
+  const save = () => store.save(data);
   const ENV = process.env.ADMIN_PASSWORD || '';
   const configured = () => !!ENV || !!data.hash;
+  // Canlı sunucuda (Render) şifre sadece ADMIN_PASSWORD ayarından gelir: ilk gelen kendini admin yapamasın
+  const canSetup = () => !configured() && !process.env.RENDER;
   const hashOf = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString('hex');
   const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
   function check(pw) {
@@ -107,16 +102,18 @@ module.exports = function setupAdmin({ io, users, history, wallet, file, broadca
   }
 
   return {
+    ready,
     isBanned,
     register(socket, me) {
       const reply = (ack, r) => typeof ack === 'function' && ack(r);
-      socket.on('admin-status', (ack) => reply(ack, { configured: configured() }));
+      socket.on('admin-status', (ack) => reply(ack, { configured: configured(), canSetup: canSetup() }));
       socket.on('admin-login', ({ password, setup } = {}, ack) => {
         const u = me();
         if (!u) return;
         password = String(password || '');
         if (setup) {
           if (configured()) return reply(ack, { error: 'Admin şifresi zaten belirlenmiş.' });
+          if (!canSetup()) return reply(ack, { error: 'Admin şifresi sunucu ayarlarından (ADMIN_PASSWORD) belirlenir.' });
           if (password.length < 4) return reply(ack, { error: 'Şifre en az 4 karakter olmalı.' });
           data.salt = crypto.randomBytes(16).toString('hex');
           data.hash = hashOf(password, data.salt);

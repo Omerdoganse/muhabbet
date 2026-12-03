@@ -89,7 +89,12 @@ function renderAdminBox() {
 }
 
 function adminLogin() {
-  S.socket.emit('admin-status', async ({ configured } = {}) => {
+  S.socket.emit('admin-status', async ({ configured, canSetup } = {}) => {
+    if (!configured && !canSetup) {
+      return openDialog('👑 Admin girişi', [el('p', null, 'Bu sunucuda admin şifresi henüz belirlenmemiş. Şifre, sunucunun ayarlarından (Render → Environment → ADMIN_PASSWORD) belirlenir.')], [
+        { label: 'Tamam', primary: true, onClick: () => closeDialog() },
+      ]);
+    }
     const pw = el('input');
     pw.type = 'password';
     pw.placeholder = configured ? 'Admin şifresi' : 'Yeni admin şifresi (en az 4 karakter)';

@@ -1,32 +1,39 @@
 // Oyun parası (gerçek para değil): herkes 1000 ₺ ile başlar.
-// Bakiyeler isme göre tutulur ve bir JSON dosyasına kaydedilir.
-const fs = require('fs');
-const path = require('path');
+// Bakiyeler isme göre tutulur; store.js ile diske ya da Upstash veritabanına kaydedilir.
+const createStore = require('./store');
 
 const START = 1000; // başlangıç parası
 const DAILY = 200; // günlük bonus
 const DAY = 24 * 60 * 60 * 1000;
 
 module.exports = function createWallet({ file, onChange }) {
+  const store = createStore(file);
   let data = {};
-  try {
-    data = JSON.parse(fs.readFileSync(file, 'utf8')) || {};
-  } catch {}
+  // Kayıtlı bakiyeleri yükle (sunucu bu bitince bağlantı kabul etmeye başlar)
+  const ready = store.load().then((d) => {
+    if (d && typeof d === 'object') data = { ...d, ...data };
+  });
 
-  // Kaydetme: art arda değişiklikleri toplayıp yarım saniyede bir yaz (önce geçici dosyaya, sonra adını değiştir)
+  // Kaydetme: art arda değişiklikleri toplayıp bir saniyede bir yaz
   let saveTimer = null;
-  function saveNow() {
+  let saving = null;
+  let dirty = false;
+  async function saveNow() {
     clearTimeout(saveTimer);
     saveTimer = null;
-    try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file + '.tmp', JSON.stringify(data));
-      fs.renameSync(file + '.tmp', file);
-    } catch (e) {
-      console.log('Bakiye kaydedilemedi:', e.message);
+    if (saving) {
+      dirty = true;
+      return saving;
+    }
+    saving = store.save(data);
+    await saving;
+    saving = null;
+    if (dirty) {
+      dirty = false;
+      return saveNow();
     }
   }
-  const save = () => { saveTimer ||= setTimeout(saveNow, 500); };
+  const save = () => { saveTimer ||= setTimeout(saveNow, 1000); };
 
   const key = (name) => String(name).trim().toLocaleLowerCase('tr');
   function get(name) {
@@ -89,15 +96,13 @@ module.exports = function createWallet({ file, onChange }) {
       .map(pub);
   }
 
-  // Sunucu kapanırken bekleyen kaydı yaz
+  // Sunucu kapanırken (ör. Render yeni sürüme geçerken) bekleyen kaydı yaz
   for (const sig of ['SIGINT', 'SIGTERM']) {
-    process.on(sig, () => {
-      if (saveTimer) saveNow();
+    process.on(sig, async () => {
+      if (saveTimer || saving) await Promise.race([saveNow(), new Promise((r) => setTimeout(r, 4000))]);
       process.exit(0);
     });
   }
-  process.on('exit', () => { if (saveTimer) saveNow(); });
-
   // Admin: bakiyeyi doğrudan ayarla / herkesi sıfırla
   function set(name, value) {
     const r = get(name);
@@ -113,5 +118,5 @@ module.exports = function createWallet({ file, onChange }) {
   }
   const all = () => top(Infinity);
 
-  return { get: (n) => pub(get(n)), take, settle, give, daily, top, all, set, resetAll, START, DAILY };
+  return { ready, remote: store.remote, get: (n) => pub(get(n)), take, settle, give, daily, top, all, set, resetAll, START, DAILY };
 };

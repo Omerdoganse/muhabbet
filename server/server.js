@@ -552,6 +552,9 @@ server.on('error', (e) => {
   console.log('Sunucu başlatılamadı:', e.message);
   if (!process.env.EMBEDDED) process.exit(1);
 });
-server.listen(PORT, () => {
-  console.log(`Muhabbet sunucusu çalışıyor: http://localhost:${PORT}`);
+// Kayıtlı paralar ve admin ayarları yüklenince bağlantı kabul etmeye başla
+Promise.all([wallet.ready, adminApi.ready]).finally(() => {
+  server.listen(PORT, () => {
+    console.log(`Muhabbet sunucusu çalışıyor: http://localhost:${PORT}` + (wallet.remote ? ' (kayıtlar: Upstash)' : ' (kayıtlar: disk)'));
+  });
 });
