@@ -141,7 +141,17 @@ function cleanFile(f) {
     audio: AUDIO_EXT.has(ext),
   };
 }
-const cleanText = (t, max = 2000) => String(t || '').trim().slice(0, max);
+// Küfür filtresi (profanity.js): mesaj, durum, anket, oda adı… hepsi buradan geçer
+const { censor, hasProfanity } = require('./profanity');
+const cleanText = (t, max = 2000) => censor(String(t || '').trim().slice(0, max));
+// Küfürlü kullanıcı adı yerine verilen isim (aynı anda birden çoksa numaralanır)
+function sinnerName() {
+  const taken = new Set([...users.values()].map((x) => x.name));
+  if (!taken.has('Günahkar')) return 'Günahkar';
+  let i = 2;
+  while (taken.has(`Günahkar ${i}`)) i++;
+  return `Günahkar ${i}`;
+}
 
 function pushMessage(channel, msg) {
   const list = (history[channel] ||= []);
@@ -172,7 +182,7 @@ const casinoApi = require('./casino')({ io, wallet });
 // Kullanım istatistikleri (stats.js): girişler, IP'ler, günlük süreler (sadece admin görür)
 const stats = require('./stats')({ file: path.join(DATA_DIR, 'stats.json'), users });
 // Admin yetkileri (admin.js)
-const adminApi = require('./admin')({ io, users, history, wallet, file: path.join(DATA_DIR, 'admin.json'), stats, broadcastUsers: () => broadcastUsers(), cleanText: (t, m) => cleanText(t, m) });
+const adminApi = require('./admin')({ io, users, history, wallet, file: path.join(DATA_DIR, 'admin.json'), stats, broadcastUsers: () => broadcastUsers(), cleanText: (t, m) => cleanText(t, m), pushMessage, newMessage });
 
 // Mini oyunlar (games.js)
 const gamesApi = require('./games')({ io, history, pushMessage, newMessage, isText: (id) => isText(id), cleanText, wallet });
@@ -311,6 +321,8 @@ io.on('connection', (socket) => {
 
   socket.on('hello', ({ name } = {}) => {
     name = String(name || '').trim().slice(0, 24) || 'Anonim';
+    const renamed = hasProfanity(name);
+    if (renamed) name = sinnerName();
     if (adminApi.isBanned(name)) {
       socket.emit('kicked', 'Bu sunucudan yasaklandın.');
       return socket.disconnect(true);
@@ -322,9 +334,9 @@ io.on('connection', (socket) => {
       ip, since: now(), game: null,
     });
     stats.join(users.get(socket.id));
-    socket.emit('init', { you: socket.id, ...channelList(), users: userList(), history, now: now() });
+    socket.emit('init', { you: socket.id, ...channelList(), users: userList(), history, now: now(), renamed });
     broadcastUsers();
-    console.log(`+ ${name} bağlandı (${users.size} çevrimiçi)`);
+    console.log(`+ ${name}${renamed ? ' (küfürlü isim)' : ''} bağlandı (${users.size} çevrimiçi)`);
   });
 
   socket.on('join-voice', (channel) => {

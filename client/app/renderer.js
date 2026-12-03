@@ -281,6 +281,8 @@ function onInit(d) {
   $('#main').classList.remove('hidden');
   const me = userById(S.me);
   S.myName = me.name;
+  // Küfürlü isimle girildiyse sunucu "Günahkar" yaptı
+  if (d.renamed) toast(`😇 Kullanıcı adında küfür olduğu için adın "${me.name}" oldu.`, 8000);
   // Geçmişteki kendi mesajlarımı sağa hizala (yeniden bağlanınca kimlik değişebilir, isme bak)
   for (const list of Object.values(S.history)) for (const m of list) m.mine = m.userId === S.me || m.name === me.name;
   $('#my-name').textContent = me.name;
@@ -885,6 +887,20 @@ $('#game-btn').onclick = () => {
 const isOnlyEmoji = (t) => t.length <= 8 && /^(\p{Extended_Pictographic}|‍|️|\s)+$/u.test(t);
 
 function messageEl(msg, prev) {
+  // Admin duyurusu: kanalda geniş, renkli kart
+  if (msg.announce) {
+    const row = el('div', 'msg announce-msg');
+    if (msg.id) row.dataset.msg = msg.id;
+    const card = el('div', 'announce-card');
+    const head = el('div', 'announce-head', `📢 Duyuru · 👑 ${msg.name}`);
+    head.appendChild(el('span', 'msg-time', new Date(msg.ts).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })));
+    const text = el('div', 'announce-text');
+    linkify(msg.text, text);
+    card.append(head, text);
+    row.appendChild(card);
+    if (S.isAdmin && msg.channel && typeof adminDeleteBtn === 'function') row.appendChild(adminDeleteBtn(msg));
+    return row;
+  }
   const sender = msg.mine ? '__me' : msg.name;
   const prevSender = prev ? (prev.mine ? '__me' : prev.name) : null;
   const cont = prev && prevSender === sender && msg.ts - prev.ts < 5 * 60 * 1000 && !msg.poll && !msg.wheel && !msg.game;

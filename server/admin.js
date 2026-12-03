@@ -4,7 +4,7 @@
 const crypto = require('crypto');
 const createStore = require('./store');
 
-module.exports = function setupAdmin({ io, users, history, wallet, file, stats, broadcastUsers, cleanText }) {
+module.exports = function setupAdmin({ io, users, history, wallet, file, stats, broadcastUsers, cleanText, pushMessage, newMessage }) {
   const store = createStore(file);
   let data = { salt: null, hash: null, tokens: [], banned: [] };
   const ready = store.load().then((d) => {
@@ -91,6 +91,8 @@ module.exports = function setupAdmin({ io, users, history, wallet, file, stats, 
       case 'announce': {
         const text = cleanText(d.text, 200);
         if (!text) return { error: 'Duyuru boş olamaz.' };
+        // #genel'e kalıcı duyuru mesajı olarak düşer (sonradan gelen de görür) + o an bağlı olanlara bildirim
+        pushMessage('genel', newMessage(u, 'genel', { text, announce: true }));
         io.emit('announce', { text, by: u.name });
         return { ok: true };
       }
