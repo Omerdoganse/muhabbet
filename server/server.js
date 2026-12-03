@@ -43,7 +43,7 @@ let msgCounter = 0;
 
 const now = () => Date.now();
 const publicUser = (u) => ({
-  id: u.id, name: u.name, voice: u.voice, muted: u.muted, deafened: u.deafened, sharing: u.sharing, camera: u.camera, status: u.status,
+  id: u.id, name: u.name, voice: u.voice, muted: u.muted, deafened: u.deafened, sharing: u.sharing, camera: u.camera, status: u.status, admin: !!u.admin,
 });
 const userList = () => [...users.values()].map(publicUser);
 const broadcastUsers = () => io.emit('users', userList());
@@ -169,6 +169,8 @@ const wallet = require('./wallet')({
   },
 });
 const casinoApi = require('./casino')({ io, wallet });
+// Admin yetkileri (admin.js)
+const adminApi = require('./admin')({ io, users, history, wallet, file: path.join(DATA_DIR, 'admin.json'), broadcastUsers: () => broadcastUsers(), cleanText: (t, m) => cleanText(t, m) });
 
 // Mini oyunlar (games.js)
 const gamesApi = require('./games')({ io, history, pushMessage, newMessage, isText: (id) => isText(id), cleanText, wallet });
@@ -307,6 +309,10 @@ io.on('connection', (socket) => {
 
   socket.on('hello', ({ name } = {}) => {
     name = String(name || '').trim().slice(0, 24) || 'Anonim';
+    if (adminApi.isBanned(name)) {
+      socket.emit('kicked', 'Bu sunucudan yasaklandın.');
+      return socket.disconnect(true);
+    }
     users.set(socket.id, {
       id: socket.id, name, voice: null, muted: false, deafened: false, sharing: false, camera: false, status: null, frame: null,
     });
@@ -391,6 +397,7 @@ io.on('connection', (socket) => {
 
   gamesApi.register(socket, me);
   casinoApi.register(socket, me);
+  adminApi.register(socket, me);
 
   /* --- Geçici odalar --- */
   socket.on('create-room', ({ name } = {}, ack) => {

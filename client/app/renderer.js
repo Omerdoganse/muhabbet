@@ -158,6 +158,7 @@ const allChatIds = () => [...new Set([...S.textChannels, ...S.voiceChannels].map
 /* ---------------- Genel pencere ---------------- */
 let dialogClose = null;
 function openDialog(title, body, actions = []) {
+  $('#dialog .modal-card').classList.remove('wide');
   $('#dialog-title').textContent = title;
   $('#dialog-body').replaceChildren(...[].concat(body));
   const box = $('#dialog-actions');
@@ -234,6 +235,10 @@ async function connect(name, url) {
       socket.emit('hello', { name });
       $('#conn-dot').classList.remove('off');
     });
+    // Yasaklıysa beklemeden giriş ekranında sebebi göster
+    socket.on('kicked', (reason) => {
+      if (first) { first = false; clearTimeout(timer); socket.close(); reject(new Error('⛔ ' + reason)); }
+    });
     socket.on('init', (d) => {
       if (first) { first = false; clearTimeout(timer); resolve(); }
       onInit(d);
@@ -260,6 +265,7 @@ async function connect(name, url) {
     S.socket = socket;
     S.serverUrl = url;
     if (typeof casinoAttach === 'function') casinoAttach(socket); // kumarhane (casino.js)
+    if (typeof adminAttach === 'function') adminAttach(socket); // admin (admin.js)
   });
 }
 
@@ -880,6 +886,8 @@ function messageEl(msg, prev) {
   if (msg.wheel) body.appendChild(wheelEl(msg));
   if (msg.game) body.appendChild(gameEl(msg));
   row.appendChild(body);
+  // Admin her mesajı silebilir (admin.js)
+  if (S.isAdmin && msg.id && msg.channel && typeof adminDeleteBtn === 'function') row.appendChild(adminDeleteBtn(msg));
   return row;
 }
 
@@ -1368,7 +1376,7 @@ function renderMembers() {
     const row = el('div', 'member' + (isMe ? ' me' : ''));
     const info = el('div');
     info.style.minWidth = '0';
-    info.appendChild(el('div', 'm-name', u.name + (isMe ? ' (sen)' : '')));
+    info.appendChild(el('div', 'm-name', (u.admin ? '👑 ' : '') + u.name + (isMe ? ' (sen)' : '')));
     info.appendChild(el('div', 'sub2', u.voice ? '🔊 ' + chName(u.voice) + (u.sharing ? ' · 🖥️ yayında' : '') : isMe ? 'Çevrimiçi' : '💌 Mesaj gönder'));
     if (u.status) {
       const pill = el('div', 'status-pill', `${u.status.emoji} ${u.status.text}`);
@@ -2609,6 +2617,7 @@ $('#settings-btn').onclick = async () => {
   S.settingsOpen = true;
   $('#settings').classList.remove('hidden');
   renderBlocked();
+  if (typeof renderAdminBox === 'function') renderAdminBox();
   $('#noise-check').checked = S.noise;
   try {
     await ensureMic(); // cihaz adlarını görmek ve seviye göstergesi için

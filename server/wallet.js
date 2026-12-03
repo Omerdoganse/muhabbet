@@ -98,5 +98,20 @@ module.exports = function createWallet({ file, onChange }) {
   }
   process.on('exit', () => { if (saveTimer) saveNow(); });
 
-  return { get: (n) => pub(get(n)), take, settle, give, daily, top, START, DAILY };
+  // Admin: bakiyeyi doğrudan ayarla / herkesi sıfırla
+  function set(name, value) {
+    const r = get(name);
+    r.balance = Math.max(0, Math.floor(value));
+    save();
+    onChange(r);
+    return pub(r);
+  }
+  function resetAll() {
+    for (const r of Object.values(data)) Object.assign(r, { balance: START, won: 0, lost: 0, played: 0, best: 0, daily: 0 });
+    save();
+    for (const r of Object.values(data)) onChange(r);
+  }
+  const all = () => top(Infinity);
+
+  return { get: (n) => pub(get(n)), take, settle, give, daily, top, all, set, resetAll, START, DAILY };
 };

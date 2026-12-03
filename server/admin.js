@@ -1,0 +1,153 @@
+// Admin yetkileri: şifreyle giriş, para verme/alma, atma, yasaklama, mesaj silme, duyuru.
+// Şifre: sunucuda ADMIN_PASSWORD ortam değişkeni varsa o geçerli (canlı sunucu için).
+// Yoksa ilk kez "admin şifresi belirle" diyen kişinin şifresi kaydedilir (admin.json, şifrenin kendisi değil özeti).
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+module.exports = function setupAdmin({ io, users, history, wallet, file, broadcastUsers, cleanText }) {
+  let data = { salt: null, hash: null, tokens: [], banned: [] };
+  try {
+    data = { ...data, ...JSON.parse(fs.readFileSync(file, 'utf8')) };
+  } catch {}
+  const save = () => {
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(data));
+    } catch (e) {
+      console.log('Admin ayarı kaydedilemedi:', e.message);
+    }
+  };
+  const ENV = process.env.ADMIN_PASSWORD || '';
+  const configured = () => !!ENV || !!data.hash;
+  const hashOf = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString('hex');
+  const same = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+  function check(pw) {
+    if (ENV) return same(crypto.createHash('sha256').update(String(pw)).digest('hex'), crypto.createHash('sha256').update(ENV).digest('hex'));
+    return !!data.hash && same(hashOf(pw, data.salt), data.hash);
+  }
+  function newToken() {
+    const t = crypto.randomBytes(24).toString('hex');
+    data.tokens = [...data.tokens.slice(-9), t]; // en fazla 10 cihaz hatırlanır
+    save();
+    return t;
+  }
+  const lower = (n) => String(n).trim().toLocaleLowerCase('tr');
+  const isBanned = (name) => data.banned.includes(lower(name));
+
+  function makeAdmin(u, socket) {
+    u.admin = true;
+    broadcastUsers();
+  }
+
+  // Admin işlemleri
+  function action(u, d, socket) {
+    const name = cleanText(d.name, 24);
+    switch (d.action) {
+      case 'money': {
+        const amount = Math.floor(Number(d.amount));
+        if (!name || !Number.isFinite(amount) || !amount) return { error: 'Geçersiz miktar.' };
+        const cur = wallet.get(name).balance;
+        const r = wallet.set(name, cur + amount);
+        io.emit('casino-news', `👑 Admin ${name} kişisine ${amount > 0 ? '+' : ''}${amount.toLocaleString('tr')} ₺ ${amount > 0 ? 'verdi' : 'aldı'}.`);
+        return { ok: true, balance: r.balance };
+      }
+      case 'set': {
+        const v = Math.floor(Number(d.value));
+        if (!name || !Number.isFinite(v) || v < 0) return { error: 'Geçersiz miktar.' };
+        return { ok: true, balance: wallet.set(name, v).balance };
+      }
+      case 'reset-all':
+        wallet.resetAll();
+        io.emit('casino-news', `👑 Admin herkesin parasını ${wallet.START.toLocaleString('tr')} ₺'ye sıfırladı.`);
+        return { ok: true };
+      case 'kick':
+      case 'ban': {
+        const targets = [...users.values()].filter((x) => lower(x.name) === lower(name));
+        if (d.action === 'ban') {
+          if (lower(name) === lower(u.name)) return { error: 'Kendini yasaklayamazsın 🙂' };
+          if (!isBanned(name)) data.banned.push(lower(name));
+          save();
+        } else if (!targets.length) return { error: 'Bu kişi şu an çevrimiçi değil.' };
+        for (const t of targets) {
+          io.to(t.id).emit('kicked', d.action === 'ban' ? 'Admin seni sunucudan yasakladı.' : 'Admin seni sunucudan attı.');
+          io.sockets.sockets.get(t.id)?.disconnect(true);
+        }
+        return { ok: true };
+      }
+      case 'unban':
+        data.banned = data.banned.filter((n) => n !== lower(name));
+        save();
+        return { ok: true };
+      case 'delete': {
+        const list = history[d.channel];
+        const i = list ? list.findIndex((m) => m.id === d.msgId) : -1;
+        if (i < 0) return { error: 'Mesaj bulunamadı.' };
+        list.splice(i, 1);
+        io.emit('msg-delete', { channel: d.channel, id: d.msgId });
+        return { ok: true };
+      }
+      case 'clear': {
+        if (!history[d.channel]) return { error: 'Kanal bulunamadı.' };
+        history[d.channel] = [];
+        io.emit('channel-clear', d.channel);
+        return { ok: true };
+      }
+      case 'announce': {
+        const text = cleanText(d.text, 200);
+        if (!text) return { error: 'Duyuru boş olamaz.' };
+        io.emit('announce', { text, by: u.name });
+        return { ok: true };
+      }
+      case 'info':
+        return { ok: true, players: wallet.all(), banned: data.banned, online: [...users.values()].map((x) => x.name) };
+      default:
+        return { error: 'Bilinmeyen işlem.' };
+    }
+  }
+
+  return {
+    isBanned,
+    register(socket, me) {
+      const reply = (ack, r) => typeof ack === 'function' && ack(r);
+      socket.on('admin-status', (ack) => reply(ack, { configured: configured() }));
+      socket.on('admin-login', ({ password, setup } = {}, ack) => {
+        const u = me();
+        if (!u) return;
+        password = String(password || '');
+        if (setup) {
+          if (configured()) return reply(ack, { error: 'Admin şifresi zaten belirlenmiş.' });
+          if (password.length < 4) return reply(ack, { error: 'Şifre en az 4 karakter olmalı.' });
+          data.salt = crypto.randomBytes(16).toString('hex');
+          data.hash = hashOf(password, data.salt);
+          save();
+        } else if (!check(password)) {
+          return reply(ack, { error: 'Şifre yanlış.' });
+        }
+        makeAdmin(u, socket);
+        reply(ack, { ok: true, token: newToken() });
+      });
+      // Bu cihaz daha önce giriş yaptıysa şifre sormadan admin olsun
+      socket.on('admin-token', (token, ack) => {
+        const u = me();
+        if (!u || typeof token !== 'string' || !data.tokens.includes(token)) return reply(ack, { error: 'Oturum geçersiz.' });
+        makeAdmin(u, socket);
+        reply(ack, { ok: true });
+      });
+      socket.on('admin-logout', (token) => {
+        const u = me();
+        data.tokens = data.tokens.filter((t) => t !== token);
+        save();
+        if (u) {
+          u.admin = false;
+          broadcastUsers();
+        }
+      });
+      socket.on('admin', (d, ack) => {
+        const u = me();
+        if (!u || !u.admin) return reply(ack, { error: 'Bunun için admin olmalısın.' });
+        reply(ack, action(u, d || {}, socket));
+      });
+    },
+  };
+};
