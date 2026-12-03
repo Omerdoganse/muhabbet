@@ -2,7 +2,10 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('muhabbet', {
   isDesktop: true,
-  version: 3,
+  version: 4,
+  // Bilgisayarda açık olan bilinen oyun (yoksa null); ayarlardan kapatılabilir
+  onGame: (cb) => ipcRenderer.on('game', (_e, name) => cb(name)),
+  requestGame: () => ipcRenderer.send('game-refresh'),
   platform: process.platform, // 'win32' | 'linux' | 'darwin'
   onHotkey: (cb) => ipcRenderer.on('hotkey', (_e, name) => cb(name)),
   setServer: (url) => ipcRenderer.send('set-server', url),

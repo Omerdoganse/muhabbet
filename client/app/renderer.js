@@ -295,6 +295,8 @@ function onInit(d) {
     if (n) S.unread['c:' + id] = n;
   }
   renderAll();
+  sendGame();
+  desktop?.requestGame?.();
   // Yeniden bağlanınca bulunduğun ses kanalına geri dön
   if (S.myVoice) {
     const ch = S.myVoice;
@@ -596,6 +598,27 @@ const gameAct = (msg, data) => new Promise((res) => {
     res(r);
   });
 });
+// "Ne kadar süredir" yazıları (ör. oyun süresi)
+function fmtDur(ms) {
+  const m = Math.max(0, Math.floor(ms / 60000));
+  return m < 1 ? 'yeni başladı' : m < 60 ? `${m} dk` : `${Math.floor(m / 60)} sa ${m % 60} dk`;
+}
+setInterval(() => {
+  document.querySelectorAll('[data-since]').forEach((e) => (e.textContent = fmtDur(Date.now() - Number(e.dataset.since))));
+}, 30000);
+
+/* ---------------- Şu an oynanan oyun ---------------- */
+// Masaüstü uygulaması bilgisayarda açık bilinen bir oyunu bulursa adını bildirir; ayarlardan kapatılabilir
+S.shareGame = localStorage.getItem('shareGame') !== '0';
+S.localGame = null;
+function sendGame() {
+  S.socket?.emit('game', S.shareGame && S.localGame ? { name: S.localGame } : null);
+}
+desktop?.onGame?.((name) => {
+  S.localGame = name;
+  sendGame();
+});
+
 // Geri sayım yazıları her saniye güncellenir
 setInterval(() => {
   document.querySelectorAll('[data-ends]').forEach((e) => {
@@ -1378,6 +1401,15 @@ function renderMembers() {
     info.style.minWidth = '0';
     info.appendChild(el('div', 'm-name', (u.admin ? '👑 ' : '') + u.name + (isMe ? ' (sen)' : '')));
     info.appendChild(el('div', 'sub2', u.voice ? '🔊 ' + chName(u.voice) + (u.sharing ? ' · 🖥️ yayında' : '') : isMe ? 'Çevrimiçi' : '💌 Mesaj gönder'));
+    if (u.game) {
+      const g = el('div', 'game-line', `🎮 ${u.game.name} · `);
+      const t = el('span');
+      t.dataset.since = u.game.since - S.serverOffset;
+      t.textContent = fmtDur(Date.now() - t.dataset.since);
+      g.appendChild(t);
+      g.title = `Şu an ${u.game.name} oynuyor`;
+      info.appendChild(g);
+    }
     if (u.status) {
       const pill = el('div', 'status-pill', `${u.status.emoji} ${u.status.text}`);
       pill.title = isMe ? 'Senin durumun' : u.voice ? 'Tıkla: odasına katıl' : 'Tıkla: mesaj gönder';
@@ -2619,6 +2651,7 @@ $('#settings-btn').onclick = async () => {
   renderBlocked();
   if (typeof renderAdminBox === 'function') renderAdminBox();
   $('#noise-check').checked = S.noise;
+  $('#game-check').checked = S.shareGame;
   try {
     await ensureMic(); // cihaz adlarını görmek ve seviye göstergesi için
   } catch (err) {
@@ -2664,6 +2697,11 @@ levelSlider($('#out-vol'), $('#out-vol-val'), 'outVol', () => {
   for (const p of S.peers.values()) applyPeerAudio(p);
 });
 
+$('#game-check').onchange = (e) => {
+  S.shareGame = e.target.checked;
+  localStorage.setItem('shareGame', S.shareGame ? '1' : '0');
+  sendGame();
+};
 $('#noise-check').onchange = (e) => {
   S.noise = e.target.checked;
   localStorage.setItem('noise', S.noise ? '1' : '0');

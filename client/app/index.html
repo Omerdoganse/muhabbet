@@ -91,6 +91,7 @@
           <button id="wheel-btn" class="tool-btn" title="Karar çarkı çevir">🎡</button>
           <button id="game-btn" class="tool-btn" title="Mini oyunlar">🎮</button>
           <button id="casino-btn" class="coin-btn" title="Kumarhane ve sıralama (oyun parası)">🎰 <span id="coin-bal">—</span></button>
+          <button id="admin-btn" class="admin-btn hidden" title="Admin paneli: aktif kişiler, kullanım, girişler, IP'ler">👑 Panel</button>
         </div>
       </header>
 
@@ -159,6 +160,7 @@
         <select id="speaker-select"></select>
       </label>
       <label class="check"><input type="checkbox" id="noise-check" checked /> Gürültü engelleme ve yankı iptali</label>
+      <label class="check"><input type="checkbox" id="game-check" checked /> Oynadığım oyunu herkes görsün (🎮 Valorant · 25 dk gibi)</label>
       <label>Giriş seviyesi (mikrofonun ne kadar yüksek gider) <b id="in-vol-val" class="level-val"></b>
         <input type="range" id="in-vol" class="level" min="0" max="200" step="5" />
         <div class="meter"><div id="mic-meter"></div></div>
@@ -203,6 +205,19 @@
       </div>
       <div id="cz-tabs" class="cz-tabs"></div>
       <div id="cz-body" class="cz-body"></div>
+    </div>
+  </div>
+
+  <!-- Admin paneli (sadece admin görür) -->
+  <div id="admin-panel" class="modal hidden">
+    <div class="modal-card casino-card ap-card">
+      <div class="cz-head">
+        <h2>👑 Admin paneli</h2>
+        <button id="ap-refresh" class="chip" title="Verileri yenile">🔄 Yenile</button>
+        <button id="ap-close" class="tool-btn" title="Kapat">✖</button>
+      </div>
+      <div id="ap-tabs" class="cz-tabs"></div>
+      <div id="ap-body" class="cz-body"></div>
     </div>
   </div>
 

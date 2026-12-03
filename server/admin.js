@@ -4,7 +4,7 @@
 const crypto = require('crypto');
 const createStore = require('./store');
 
-module.exports = function setupAdmin({ io, users, history, wallet, file, broadcastUsers, cleanText }) {
+module.exports = function setupAdmin({ io, users, history, wallet, file, stats, broadcastUsers, cleanText }) {
   const store = createStore(file);
   let data = { salt: null, hash: null, tokens: [], banned: [] };
   const ready = store.load().then((d) => {
@@ -94,6 +94,8 @@ module.exports = function setupAdmin({ io, users, history, wallet, file, broadca
         io.emit('announce', { text, by: u.name });
         return { ok: true };
       }
+      case 'stats':
+        return { ok: true, ...stats.report() };
       case 'info':
         return { ok: true, players: wallet.all(), banned: data.banned, online: [...users.values()].map((x) => x.name) };
       default:

@@ -2,6 +2,7 @@ const { app, BrowserWindow, globalShortcut, session, shell, ipcMain, desktopCapt
 const path = require('path');
 const fs = require('fs');
 const vm = require('vm');
+const { watchGames } = require('./games-detect');
 
 // Arayüz sunucudan yüklenir: sunucudaki her güncelleme herkese otomatik ulaşır.
 // Sunucuya ulaşılamazsa exe'nin içindeki arayüz açılır (oradan başka adres girilebilir).
@@ -140,6 +141,11 @@ function createWindow() {
   } else {
     localUI();
   }
+
+  // Şu an oynanan oyunu arayüze bildir (arayüz isterse sunucuya gönderir)
+  const games = watchGames((name) => win?.webContents.send('game', name));
+  ipcMain.on('game-refresh', () => games.refresh());
+  win.on('closed', () => games.stop());
 
   // Global kısayollar: oyun penceresi öndeyken bile çalışır
   globalShortcut.register('CommandOrControl+Shift+M', () => win?.webContents.send('hotkey', 'toggle-mute'));

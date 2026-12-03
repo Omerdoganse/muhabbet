@@ -43,7 +43,7 @@ let msgCounter = 0;
 
 const now = () => Date.now();
 const publicUser = (u) => ({
-  id: u.id, name: u.name, voice: u.voice, muted: u.muted, deafened: u.deafened, sharing: u.sharing, camera: u.camera, status: u.status, admin: !!u.admin,
+  id: u.id, name: u.name, voice: u.voice, muted: u.muted, deafened: u.deafened, sharing: u.sharing, camera: u.camera, status: u.status, admin: !!u.admin, game: u.game,
 });
 const userList = () => [...users.values()].map(publicUser);
 const broadcastUsers = () => io.emit('users', userList());
@@ -169,8 +169,10 @@ const wallet = require('./wallet')({
   },
 });
 const casinoApi = require('./casino')({ io, wallet });
+// Kullanım istatistikleri (stats.js): girişler, IP'ler, günlük süreler (sadece admin görür)
+const stats = require('./stats')({ file: path.join(DATA_DIR, 'stats.json'), users });
 // Admin yetkileri (admin.js)
-const adminApi = require('./admin')({ io, users, history, wallet, file: path.join(DATA_DIR, 'admin.json'), broadcastUsers: () => broadcastUsers(), cleanText: (t, m) => cleanText(t, m) });
+const adminApi = require('./admin')({ io, users, history, wallet, file: path.join(DATA_DIR, 'admin.json'), stats, broadcastUsers: () => broadcastUsers(), cleanText: (t, m) => cleanText(t, m) });
 
 // Mini oyunlar (games.js)
 const gamesApi = require('./games')({ io, history, pushMessage, newMessage, isText: (id) => isText(id), cleanText, wallet });
@@ -313,9 +315,13 @@ io.on('connection', (socket) => {
       socket.emit('kicked', 'Bu sunucudan yasaklandın.');
       return socket.disconnect(true);
     }
+    // Gerçek IP: Render gibi sunucularda vekil sunucunun eklediği başlıktan gelir
+    const ip = String(socket.handshake.headers['x-forwarded-for'] || socket.handshake.address || '?').split(',')[0].trim().replace(/^::ffff:/, '');
     users.set(socket.id, {
       id: socket.id, name, voice: null, muted: false, deafened: false, sharing: false, camera: false, status: null, frame: null,
+      ip, since: now(), game: null,
     });
+    stats.join(users.get(socket.id));
     socket.emit('init', { you: socket.id, ...channelList(), users: userList(), history, now: now() });
     broadcastUsers();
     console.log(`+ ${name} bağlandı (${users.size} çevrimiçi)`);
@@ -354,6 +360,7 @@ io.on('connection', (socket) => {
     file = cleanFile(file);
     if (!u || (!text && !file) || !isText(channel)) return;
     pushMessage(channel, newMessage(u, channel, { text, file }));
+    stats.message(u);
   });
 
   // Özel mesaj: sunucuda saklanmaz, sadece iki kişiye iletilir
@@ -447,6 +454,17 @@ io.on('connection', (socket) => {
   });
 
   // Görüntülü konuşma: kameranın açık olduğunu herkese bildir (görüntü sunucudan geçmez)
+  // Şu an oynanan oyun (masaüstü uygulaması bilgisayarda açık oyunu tanır; ayarlardan kapatılabilir)
+  socket.on('game', (g) => {
+    const u = me();
+    if (!u) return;
+    const name = g && typeof g.name === 'string' ? cleanText(g.name, 40) : '';
+    if (!name) u.game = null;
+    else if (u.game?.name !== name) u.game = { name, since: now() };
+    else return;
+    broadcastUsers();
+  });
+
   socket.on('camera', (on) => {
     const u = me();
     if (!u || !u.voice) return;
@@ -541,6 +559,7 @@ io.on('connection', (socket) => {
     const u = me();
     if (!u) return;
     leaveVoice(socket);
+    stats.leave(u);
     users.delete(socket.id);
     broadcastUsers();
     console.log(`- ${u.name} ayrıldı (${users.size} çevrimiçi)`);
@@ -553,7 +572,7 @@ server.on('error', (e) => {
   if (!process.env.EMBEDDED) process.exit(1);
 });
 // Kayıtlı paralar ve admin ayarları yüklenince bağlantı kabul etmeye başla
-Promise.all([wallet.ready, adminApi.ready]).finally(() => {
+Promise.all([wallet.ready, adminApi.ready, stats.ready]).finally(() => {
   server.listen(PORT, () => {
     console.log(`Muhabbet sunucusu çalışıyor: http://localhost:${PORT}` + (wallet.remote ? ' (kayıtlar: Upstash)' : ' (kayıtlar: disk)'));
   });

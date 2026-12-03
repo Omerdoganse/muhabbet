@@ -11,6 +11,8 @@ const adminEmit = (data) => new Promise((res) => {
 function setAdmin(on) {
   if (S.isAdmin === on) return;
   S.isAdmin = on;
+  $('#admin-btn').classList.toggle('hidden', !on); // üst bardaki 👑 panel düğmesi
+  if (!on) closeAdminPanel();
   renderMessages(); // silme düğmeleri görünsün / kaybolsun
   if (!$('#settings').classList.contains('hidden')) renderAdminBox();
 }
@@ -52,6 +54,7 @@ function adminAttach(socket) {
     S.socket = null;
     $('#settings').classList.add('hidden');
     $('#casino')?.classList.add('hidden');
+    closeAdminPanel();
     closeDialog();
     $('#main').classList.add('hidden');
     $('#login').classList.remove('hidden');
@@ -120,26 +123,150 @@ function adminLogin() {
   });
 }
 
-/* ---------------- Admin paneli ---------------- */
-async function openAdminPanel() {
-  const r = await adminEmit({ action: 'info' });
+/* ---------------- Admin paneli (sekmeli) ---------------- */
+// Admin olunca üst bardaki 👑 düğmesiyle açılır
+const AP = { tab: 'active', data: null, info: null, day: null };
+const AP_TABS = [
+  ['active', '👥 Şu an aktif'],
+  ['usage', '📊 Günlük kullanım'],
+  ['sessions', '📜 Girişler'],
+  ['ips', '🌐 IP\'ler'],
+  ['money', '💰 Oyuncular'],
+  ['manage', '⚙️ Yönetim'],
+];
+const lowerTR = (n) => String(n).toLocaleLowerCase('tr');
+const fmtClock = (t) => new Date(t).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const fmtSec = (s) => {
+  const m = Math.round((s || 0) / 60);
+  return m < 60 ? `${m} dk` : `${Math.floor(m / 60)} sa ${m % 60} dk`;
+};
+// Basit tablo: başlıklar + satırlar (her hücre metin ya da öğe)
+function apTable(heads, rows, cls = '') {
+  const t = el('div', 'ap-table ' + cls);
+  t.style.setProperty('--cols', heads.length);
+  const h = el('div', 'ap-row head');
+  heads.forEach((x) => h.appendChild(el('span', null, x)));
+  t.appendChild(h);
+  for (const r of rows) {
+    const row = el('div', 'ap-row');
+    for (const cell of r) row.appendChild(cell instanceof Node ? cell : el('span', null, cell ?? '—'));
+    t.appendChild(row);
+  }
+  if (!rows.length) t.appendChild(el('p', 'hint', 'Henüz kayıt yok.'));
+  return t;
+}
+
+async function openAdminPanel(tab) {
+  if (tab) AP.tab = tab;
+  $('#admin-panel').classList.remove('hidden');
+  await refreshAdminPanel();
+}
+function closeAdminPanel() {
+  $('#admin-panel').classList.add('hidden');
+}
+async function refreshAdminPanel() {
+  const [stats, info] = await Promise.all([adminEmit({ action: 'stats' }), adminEmit({ action: 'info' })]);
+  if (stats.error) return toast(stats.error);
+  AP.data = stats;
+  AP.info = info;
+  AP.day ||= stats.today;
+  // Sunucu saati farkı (süreler doğru görünsün)
+  AP.offset = stats.now - Date.now();
+  renderAdminPanel();
+}
+function renderAdminPanel() {
+  const tabs = $('#ap-tabs');
+  tabs.replaceChildren();
+  for (const [id, label] of AP_TABS) {
+    tabs.appendChild(button(label, () => { AP.tab = id; renderAdminPanel(); }, 'cz-tab' + (AP.tab === id ? ' on' : '')));
+  }
+  const body = $('#ap-body');
+  body.replaceChildren();
+  ({ active: apActive, usage: apUsage, sessions: apSessions, ips: apIps, money: apMoney, manage: apManage }[AP.tab])(body);
+}
+// İşlem yap, sonucu göster, paneli tazele
+async function apDo(data, okMsg) {
+  const r = await adminEmit(data);
   if (r.error) return toast(r.error);
-  const online = new Set(r.online.map((n) => n.toLocaleLowerCase('tr')));
-  // Çevrimiçi olup henüz oynamamış kişiler de listede olsun
+  if (okMsg) toast(okMsg);
+  await refreshAdminPanel();
+}
+
+// 👥 Şu an aktif: kim, hangi IP, ne zamandır bağlı, nerede, ne oynuyor
+function apActive(body) {
+  const d = AP.data;
+  const now = Date.now() + AP.offset;
+  body.appendChild(el('div', 'ap-sum', `🟢 Şu an ${d.active.length} kişi bağlı`));
+  body.appendChild(apTable(
+    ['İsim', 'IP', 'Ne zamandır bağlı', 'Nerede', 'Ne oynuyor'],
+    d.active.map((u) => [
+      (u.admin ? '👑 ' : '') + u.name,
+      u.ip,
+      fmtDur(now - u.since),
+      u.voice ? `🔊 ${chName(u.voice)}${u.muted ? ' (mikrofon kapalı)' : ''}` : 'Sohbette',
+      u.game ? `🎮 ${u.game.name} · ${fmtDur(now - u.game.since)}` : '—',
+    ]),
+  ));
+  body.appendChild(el('p', 'hint', '"Ne oynuyor" sadece masaüstü uygulamasının yeni sürümünde ve kişi ayarlardan kapatmadıysa görünür.'));
+}
+
+// 📊 Günlük kullanım: seçilen günde kim ne kadar çevrimiçi kaldı, seste kaldı, mesaj yazdı, ne oynadı
+function apUsage(body) {
+  const d = AP.data;
+  const days = d.days.map((x) => x.day);
+  if (!days.includes(AP.day)) AP.day = days[0] || d.today;
+  const pick = el('div', 'chips');
+  for (const k of days) pick.appendChild(button(k === d.today ? 'Bugün' : k.slice(8, 10) + '.' + k.slice(5, 7), () => { AP.day = k; renderAdminPanel(); }, 'chip' + (k === AP.day ? ' on' : '')));
+  body.appendChild(pick);
+  const people = d.days.find((x) => x.day === AP.day)?.people || [];
+  const total = people.reduce((a, p) => a + p.online, 0);
+  body.appendChild(el('div', 'ap-sum', `${people.length} kişi · toplam ${fmtSec(total)} çevrimiçi`));
+  body.appendChild(apTable(
+    ['İsim', 'Çevrimiçi', 'Seste', 'Mesaj', 'Oynadıkları'],
+    people.map((p) => [
+      p.name,
+      fmtSec(p.online),
+      fmtSec(p.voice),
+      String(p.msgs),
+      Object.entries(p.games).sort((a, b) => b[1] - a[1]).map(([g, s]) => `${g} (${fmtSec(s)})`).join(', ') || '—',
+    ]),
+  ));
+  body.appendChild(el('p', 'hint', 'Süreler dakikada bir güncellenir. Son 30 gün saklanır.'));
+}
+
+// 📜 Girişler: son 200 giriş (isim, IP, giriş-çıkış saati, süre)
+function apSessions(body) {
+  const now = Date.now() + AP.offset;
+  body.appendChild(apTable(
+    ['İsim', 'IP', 'Giriş', 'Çıkış', 'Süre'],
+    AP.data.sessions.map((s) => [s.name, s.ip, fmtClock(s.start), s.end ? fmtClock(s.end) : '🟢 hâlâ bağlı', fmtDur((s.end || now) - s.start)]),
+  ));
+}
+
+// 🌐 IP'ler: aynı IP'den hangi isimlerle girildi
+function apIps(body) {
+  body.appendChild(apTable(
+    ['IP', 'Bu IP\'den kullanılan isimler', 'Giriş sayısı', 'Son giriş'],
+    AP.data.ips.map((x) => {
+      const names = el('span', x.names.length > 1 ? 'ap-multi' : null, x.names.join(', '));
+      if (x.names.length > 1) names.title = 'Aynı IP\'den birden çok isimle girilmiş (aynı ev/kişi olabilir)';
+      return [x.ip, names, String(x.count), fmtClock(x.last)];
+    }),
+  ));
+  body.appendChild(el('p', 'hint', 'Aynı evdeki herkes aynı IP\'yi kullanabilir; birden çok isim her zaman aynı kişi demek değildir.'));
+}
+
+// 💰 Oyuncular: para ver/al/ayarla, at, yasakla
+function apMoney(body) {
+  const r = AP.info;
+  if (!r || r.error) return body.appendChild(el('p', 'hint', 'Liste alınamadı.'));
+  const online = new Set(r.online.map(lowerTR));
   const players = [...r.players];
-  for (const n of r.online) if (!players.some((p) => p.name.toLocaleLowerCase('tr') === n.toLocaleLowerCase('tr'))) players.push({ name: n, balance: null });
-
-  const done = async (res, msg) => {
-    if (res.error) return toast(res.error);
-    if (msg) toast(msg);
-    openAdminPanel(); // listeyi tazele
-  };
-
-  // Oyuncular
+  for (const n of r.online) if (!players.some((p) => lowerTR(p.name) === lowerTR(n))) players.push({ name: n, balance: null });
   const list = el('div', 'adm-list');
   for (const p of players) {
     const row = el('div', 'adm-row');
-    const isOn = online.has(p.name.toLocaleLowerCase('tr'));
+    const isOn = online.has(lowerTR(p.name));
     row.appendChild(el('span', 'adm-name', (isOn ? '🟢 ' : '⚪ ') + p.name));
     row.appendChild(el('span', 'adm-bal', p.balance == null ? '—' : p.balance.toLocaleString('tr') + ' ₺'));
     const amt = el('input');
@@ -149,59 +276,58 @@ async function openAdminPanel() {
     const n = () => Math.floor(Number(amt.value));
     row.append(
       amt,
-      button('➕', async () => done(await adminEmit({ action: 'money', name: p.name, amount: n() }), `${p.name}: +${n()} ₺`), 'chip', 'Bu kadar para ver'),
-      button('➖', async () => done(await adminEmit({ action: 'money', name: p.name, amount: -n() }), `${p.name}: −${n()} ₺`), 'chip', 'Bu kadar para al'),
-      button('=', async () => done(await adminEmit({ action: 'set', name: p.name, value: n() }), `${p.name}: ${n()} ₺ yapıldı`), 'chip', 'Parasını tam bu miktar yap'),
+      button('➕', () => apDo({ action: 'money', name: p.name, amount: n() }, `${p.name}: +${n()} ₺`), 'chip', 'Bu kadar para ver'),
+      button('➖', () => apDo({ action: 'money', name: p.name, amount: -n() }, `${p.name}: −${n()} ₺`), 'chip', 'Bu kadar para al'),
+      button('=', () => apDo({ action: 'set', name: p.name, value: n() }, `${p.name}: ${n()} ₺ yapıldı`), 'chip', 'Parasını tam bu miktar yap'),
     );
-    if (p.name.toLocaleLowerCase('tr') !== S.myName.toLocaleLowerCase('tr')) {
-      if (isOn) row.appendChild(button('👢 At', async () => done(await adminEmit({ action: 'kick', name: p.name }), `${p.name} atıldı`), 'chip', 'Sunucudan at (tekrar girebilir)'));
+    if (lowerTR(p.name) !== lowerTR(S.myName)) {
+      if (isOn) row.appendChild(button('👢 At', () => apDo({ action: 'kick', name: p.name }, `${p.name} atıldı`), 'chip', 'Sunucudan at (tekrar girebilir)'));
       row.appendChild(button('⛔ Yasakla', async () => {
-        if (!(await confirmBox(`${p.name} yasaklansın mı? Bu isimle bir daha giremez (sen kaldırana kadar).`))) return openAdminPanel();
-        done(await adminEmit({ action: 'ban', name: p.name }), `${p.name} yasaklandı`);
+        if (await confirmBox(`${p.name} yasaklansın mı? Bu isimle bir daha giremez (sen kaldırana kadar).`)) apDo({ action: 'ban', name: p.name }, `${p.name} yasaklandı`);
       }, 'chip danger', 'Bu isimle bir daha giremesin'));
     }
     list.appendChild(row);
   }
+  body.append(el('div', 'adm-title', 'Miktar yaz, sonra ➕ ver / ➖ al / = ayarla'), list);
+}
 
-  // Yasaklılar
-  const bans = el('div', 'chips');
-  if (!r.banned.length) bans.appendChild(el('span', 'hint', 'Yasaklı kimse yok.'));
-  for (const b of r.banned) bans.appendChild(button(`${b} ✖`, async () => done(await adminEmit({ action: 'unban', name: b }), `${b} yasağı kaldırıldı`), 'chip', 'Yasağı kaldır'));
-
-  // Duyuru
+// ⚙️ Yönetim: duyuru, yasaklılar, kanal temizleme, para sıfırlama
+function apManage(body) {
+  const r = AP.info || { banned: [] };
   const ann = inputEl('Herkese duyuru yaz…', '', 200);
   const annRow = el('div', 'adm-line');
   annRow.append(ann, button('📢 Gönder', async () => {
     const res = await adminEmit({ action: 'announce', text: ann.value });
     if (res.error) return toast(res.error);
     ann.value = '';
+    toast('Duyuru gönderildi');
   }, 'btn-primary small'));
 
-  // Kanal ve para işlemleri
+  const bans = el('div', 'chips');
+  if (!r.banned.length) bans.appendChild(el('span', 'hint', 'Yasaklı kimse yok.'));
+  for (const b of r.banned) bans.appendChild(button(`${b} ✖`, () => apDo({ action: 'unban', name: b }, `${b} yasağı kaldırıldı`), 'chip', 'Yasağı kaldır'));
+
   const ch = S.view.type === 'channel' ? chatChannel(S.view.id) : null;
   const danger = el('div', 'chips');
   if (ch) danger.appendChild(button(`🧹 #${ch.name} kanalını temizle`, async () => {
-    if (!(await confirmBox(`#${ch.name} kanalındaki tüm mesajlar herkesten silinsin mi?`))) return openAdminPanel();
-    done(await adminEmit({ action: 'clear', channel: ch.id }), 'Kanal temizlendi');
+    if (await confirmBox(`#${ch.name} kanalındaki tüm mesajlar herkesten silinsin mi?`)) apDo({ action: 'clear', channel: ch.id }, 'Kanal temizlendi');
   }, 'chip danger'));
   danger.appendChild(button('💸 Herkesin parasını sıfırla', async () => {
-    if (!(await confirmBox('Herkesin parası başlangıç miktarına dönsün mü? Sıralama da sıfırlanır.'))) return openAdminPanel();
-    done(await adminEmit({ action: 'reset-all' }), 'Herkesin parası sıfırlandı');
+    if (await confirmBox('Herkesin parası başlangıç miktarına dönsün mü? Sıralama da sıfırlanır.')) apDo({ action: 'reset-all' }, 'Herkesin parası sıfırlandı');
   }, 'chip danger'));
 
-  openDialog('👑 Admin paneli', [
-    el('div', 'adm-title', '💰 Oyuncular (miktar yaz, sonra ➕ ver / ➖ al / = ayarla)'),
-    list,
-    el('div', 'adm-title', '📢 Duyuru'),
-    annRow,
-    el('div', 'adm-title', '⛔ Yasaklılar (tıkla: yasağı kaldır)'),
-    bans,
-    el('div', 'adm-title', '⚠️ Dikkat'),
-    danger,
+  body.append(
+    el('div', 'adm-title', '📢 Duyuru'), annRow,
+    el('div', 'adm-title', '⛔ Yasaklılar (tıkla: yasağı kaldır)'), bans,
+    el('div', 'adm-title', '⚠️ Dikkat'), danger,
     el('p', 'hint', 'Mesaj silmek için sohbette mesajın üstüne gel ve 🗑 düğmesine bas.'),
-  ], [{ label: 'Kapat', onClick: () => closeDialog() }]);
-  $('#dialog .modal-card').classList.add('wide');
+  );
 }
+
+$('#admin-btn').onclick = () => openAdminPanel();
+$('#ap-close').onclick = closeAdminPanel;
+$('#ap-refresh').onclick = () => refreshAdminPanel();
+$('#admin-panel').addEventListener('mousedown', (e) => { if (e.target.id === 'admin-panel') closeAdminPanel(); });
 
 // Basit evet/hayır sorusu (admin paneli açıkken üstüne açılır, sonra panel tazelenir)
 function confirmBox(text) {

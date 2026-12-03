@@ -18,6 +18,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "games-detect.js",
       "app/**/*"
     ],
     "win": {

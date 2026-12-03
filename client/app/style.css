@@ -780,3 +780,19 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px r
 .adm-line { display: flex; gap: 8px; }
 .adm-line input { flex: 1; }
 .chip.danger { border-color: #ffb3c1; color: #d3132f; }
+
+/* Admin paneli (sekmeli) ve oyun durumu */
+#dialog { z-index: 12; } /* onay pencereleri admin panelinin üstünde açılsın */
+.admin-btn {
+  border: none; background: linear-gradient(135deg, #3b2a6b, #7c5cff); color: #fff; font-weight: 800;
+  height: 36px; padding: 0 12px; border-radius: 12px; font-size: 14px; white-space: nowrap;
+}
+.ap-card { width: 900px; }
+.ap-sum { font-weight: 800; }
+.ap-table { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.ap-row { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 8px; padding: 7px 10px; border-radius: 8px; align-items: center; }
+.ap-row:nth-child(even) { background: var(--surface-2); }
+.ap-row.head { font-weight: 800; color: var(--muted); font-size: 12px; background: none; }
+.ap-row span { overflow: hidden; text-overflow: ellipsis; word-break: break-word; user-select: text; }
+.ap-multi { color: #e8772e; font-weight: 700; }
+.game-line { font-size: 12px; color: var(--green); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
