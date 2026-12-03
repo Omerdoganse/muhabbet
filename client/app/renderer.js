@@ -259,6 +259,7 @@ async function connect(name, url) {
     socket.on('pomo', onPomo);
     S.socket = socket;
     S.serverUrl = url;
+    if (typeof casinoAttach === 'function') casinoAttach(socket); // kumarhane (casino.js)
   });
 }
 
@@ -566,7 +567,10 @@ const GAME_INFO = {
   trivia: ['❓', 'Bilgi yarışması', '5 soru, her biri 15 saniye. Hızlı cevap ekstra puan.'],
   word: ['🔤', 'Kelime zinciri', 'Son harfle yeni kelime türet. 90 saniye, en çok kelime bulan kazanır.'],
   draw: ['🎨', 'Çiz-tahmin et', 'Sen çiz, arkadaşların 90 saniyede tahmin etsin.'],
+  duel: ['⚔️', 'Para düellosu', 'Ortaya para koy, kabul eden olursa yazı-tura atılır. Kazanan hepsini alır!'],
 };
+// Oyun kartlarını çizen fonksiyonlar (casino.js buraya düelloyu ekler)
+const GAME_RENDER = {};
 const findMsg = (id) => {
   for (const list of Object.values(S.history)) {
     const m = list.find((x) => x.id === id);
@@ -610,8 +614,10 @@ function gameEl(msg) {
   card.appendChild(head);
   const body = el('div', 'g-body');
   card.appendChild(body);
-  ({ xox: xoxEl, reflex: reflexEl, trivia: triviaEl, word: wordEl, draw: drawEl }[g.type] || (() => {}))(msg, body, head);
-  if (!g.over && g.by === S.myName) card.appendChild(button('Oyunu bitir', () => gameAct(msg, { action: 'end' }), 'g-end'));
+  ({ xox: xoxEl, reflex: reflexEl, trivia: triviaEl, word: wordEl, draw: drawEl, ...GAME_RENDER }[g.type] || (() => {}))(msg, body, head);
+  // Kazananlara verilen oyun parası
+  if (g.prize) body.appendChild(el('div', 'g-prize', Object.entries(g.prize).map(([n, v]) => `💰 ${n} +${v} ₺`).join('  ·  ')));
+  if (!g.over && g.by === S.myName) card.appendChild(button(g.type === 'duel' ? 'İptal et (para iade)' : 'Oyunu bitir', () => gameAct(msg, { action: 'end' }), 'g-end'));
   return card;
 }
 
@@ -836,12 +842,13 @@ $('#game-btn').onclick = () => {
     const c = el('div', 'game-pick');
     c.append(el('div', 'gp-icon', icon), el('div', 'gp-title', title), el('div', 'gp-desc', desc));
     c.onclick = () => {
-      S.socket.emit('game-new', { channel: S.view.id, type });
       closeDialog();
+      if (type === 'duel') return openCasino('duel');
+      S.socket.emit('game-new', { channel: S.view.id, type });
     };
     grid.appendChild(c);
   }
-  openDialog('🎮 Mini oyunlar', [grid, el('p', 'hint', 'Oyun bu kanaldaki herkese açılır. Ses odası sohbetinde başlatırsan odadakiler birlikte oynar.')], [
+  openDialog('🎮 Mini oyunlar', [grid, el('p', 'hint', 'Oyun bu kanaldaki herkese açılır. Ses odası sohbetinde başlatırsan odadakiler birlikte oynar. Kazanan 💰 100 ₺ alır (en az 2 kişi oynamalı).')], [
     { label: 'Kapat', onClick: () => closeDialog() },
   ]);
 };

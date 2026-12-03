@@ -20,7 +20,32 @@ function readSettings() {
 function writeSettings(s) {
   try { fs.writeFileSync(settingsFile(), JSON.stringify(s)); } catch {}
 }
+// Deneme sürümü: sunucu exe'nin içinde gelir ve bu bilgisayarda çalışır (canlı sunucuya dokunmaz).
+// Normal exe'de "embedded" klasörü olmadığı için bu kısım hiçbir şey yapmaz.
+let embeddedUrl = null;
+function startEmbeddedServer() {
+  const entry = path.join(__dirname, 'embedded', 'server', 'server.js');
+  if (!fs.existsSync(entry)) return;
+  // Normal Muhabbet'in ayarlarına ve oturumuna karışmasın: ayrı klasör
+  app.setPath('userData', path.join(app.getPath('appData'), 'Muhabbet Deneme'));
+  const port = 3939;
+  Object.assign(process.env, {
+    PORT: String(port),
+    EMBEDDED: '1',
+    DATA_DIR: path.join(app.getPath('userData'), 'data'),
+    UPLOAD_DIR: path.join(app.getPath('userData'), 'uploads'),
+    STATIC_DIR: path.join(__dirname, 'app'),
+  });
+  try {
+    require(entry);
+    embeddedUrl = 'http://localhost:' + port;
+  } catch (e) {
+    console.log('Gömülü sunucu açılamadı:', e);
+  }
+}
+
 function defaultServer() {
+  if (embeddedUrl) return embeddedUrl;
   try {
     const ctx = { window: {} };
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'app', 'config.js'), 'utf8'), ctx);
@@ -130,6 +155,10 @@ ipcMain.on('set-server', (_e, url) => {
   if (s.server !== url || s.base !== base) writeSettings({ ...s, server: url, base });
 });
 
-app.whenReady().then(createWindow);
+startEmbeddedServer(); // "ready" öncesi: ayar klasörü ancak burada değiştirilebilir
+app.whenReady().then(() => {
+  // Gömülü sunucu dinlemeye başlayana kadar kısa bir süre tanı
+  setTimeout(createWindow, embeddedUrl ? 400 : 0);
+});
 app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('window-all-closed', () => app.quit());

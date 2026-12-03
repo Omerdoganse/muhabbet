@@ -90,6 +90,7 @@
           <button id="poll-btn" class="tool-btn" title="Anket başlat">📊</button>
           <button id="wheel-btn" class="tool-btn" title="Karar çarkı çevir">🎡</button>
           <button id="game-btn" class="tool-btn" title="Mini oyunlar">🎮</button>
+          <button id="casino-btn" class="coin-btn" title="Kumarhane ve sıralama (oyun parası)">🎰 <span id="coin-bal">—</span></button>
         </div>
       </header>
 
@@ -188,6 +189,20 @@
     </div>
   </div>
 
+  <!-- Kumarhane (oyun parası, gerçek para değil) -->
+  <div id="casino" class="modal hidden">
+    <div class="modal-card casino-card">
+      <div class="cz-head">
+        <h2>🎰 Kumarhane</h2>
+        <div class="cz-bal" title="Oyun paran">💰 <span id="cz-bal">—</span> ₺</div>
+        <button id="cz-daily" class="chip" title="Her 24 saatte bir bedava para">🎁 Günlük bonus</button>
+        <button id="cz-close" class="tool-btn" title="Kapat">✖</button>
+      </div>
+      <div id="cz-tabs" class="cz-tabs"></div>
+      <div id="cz-body" class="cz-body"></div>
+    </div>
+  </div>
+
   <!-- Ses odası önizlemesi -->
   <div id="peek" class="peek hidden"></div>
 
@@ -197,5 +212,6 @@
   <div id="toast" class="toast hidden"></div>
   <script src="config.js" onerror="void 0"></script>
   <script src="renderer.js"></script>
+  <script src="casino.js"></script>
 </body>
 </html>

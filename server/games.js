@@ -42,7 +42,9 @@ const DRAW_WORDS = ['kedi', 'köpek', 'ev', 'araba', 'güneş', 'pizza', 'gitar'
   'kitap', 'kupa', 'roket', 'muz', 'elma', 'kar tanesi', 'gemi', 'tren', 'çiçek', 'balon', 'pasta', 'ejderha',
   'hayalet', 'taç', 'şapka', 'ayakkabı', 'kamera', 'kulaklık', 'oyun kolu', 'köprü', 'dağ', 'deniz', 'yılan'];
 
-const TYPES = ['xox', 'reflex', 'trivia', 'word', 'draw'];
+const TYPES = ['xox', 'reflex', 'trivia', 'word', 'draw', 'duel'];
+const REWARD = 100; // mini oyun kazananına verilen oyun parası
+const DUEL_WAIT = 3 * 60 * 1000; // düello bu kadar sürede kabul edilmezse para iade edilir
 const norm = (s) => String(s || '').toLocaleLowerCase('tr').replace(/\s+/g, ' ').trim();
 const shuffle = (arr) => {
   const a = [...arr];
@@ -54,7 +56,7 @@ const shuffle = (arr) => {
 };
 const XOX_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 
-module.exports = function setupGames({ io, history, pushMessage, newMessage, isText, cleanText }) {
+module.exports = function setupGames({ io, history, pushMessage, newMessage, isText, cleanText, wallet }) {
   const games = new Map(); // mesaj kimliği -> { msg, priv, timers }
 
   const update = (g) => io.emit('msg-update', g.msg);
@@ -63,13 +65,67 @@ module.exports = function setupGames({ io, history, pushMessage, newMessage, isT
     g.timers.forEach(clearTimeout);
     g.timers = [];
     g.msg.game.over = true;
+    rewards(g);
     update(g);
     setTimeout(() => games.delete(g.msg.id), 10 * 60 * 1000);
   }
 
+  // Mini oyun kazananlarına oyun parası (tek başına oynayıp para kasılmasın diye en az 2 kişi gerekir)
+  function rewards(g) {
+    const game = g.msg.game;
+    const prize = {};
+    const add = (name, n) => { if (name) prize[name] = (prize[name] || 0) + n; };
+    const best = (scores) => {
+      const list = Object.entries(scores || {}).sort((a, b) => b[1] - a[1]);
+      return list.length >= 2 && list[0][1] > list[1][1] ? list[0][0] : null;
+    };
+    if (game.type === 'xox' && game.winner && game.winner !== 'draw' && game.O) add(game.winner, REWARD);
+    if (game.type === 'reflex' && game.results.length >= 2 && !game.results[0].early) add(game.results[0].name, REWARD);
+    if (game.type === 'trivia' || game.type === 'word') add(best(game.scores), REWARD);
+    if (game.type === 'draw' && game.winner) {
+      add(game.winner, REWARD);
+      add(game.drawer, REWARD / 2);
+    }
+    for (const [name, n] of Object.entries(prize)) wallet.give(name, n);
+    if (Object.keys(prize).length) game.prize = prize;
+  }
+
+  /* --- Düello: iki oyuncu aynı parayı koyar, yazı-tura atılır, kazanan hepsini alır --- */
+  function createDuel(u, socket, channel, bet) {
+    bet = Math.floor(Number(bet));
+    const err = wallet.take(u.name, bet);
+    if (err) return socket.emit('game-error', err);
+    const game = { type: 'duel', by: u.name, over: false, bet, rival: null, winner: null, side: null, endsAt: Date.now() + DUEL_WAIT };
+    const msg = newMessage(u, channel, { game });
+    const g = { msg, priv: {}, timers: [] };
+    games.set(msg.id, g);
+    pushMessage(channel, msg);
+    // Kimse kabul etmezse parayı geri ver
+    later(g, DUEL_WAIT, () => {
+      wallet.give(game.by, bet);
+      game.cancelled = true;
+      finish(g);
+    });
+  }
+  function acceptDuel(g, name, reply) {
+    const game = g.msg.game;
+    if (name === game.by) return reply({ error: 'Kendi düellonu kabul edemezsin 🙂' });
+    const err = wallet.take(name, game.bet);
+    if (err) return reply({ error: err });
+    game.rival = name;
+    game.side = crypto.randomInt(2) ? 'heads' : 'tails'; // yazı: açan, tura: kabul eden
+    game.winner = game.side === 'heads' ? game.by : name;
+    const loser = game.winner === name ? game.by : name;
+    wallet.settle(game.winner, game.bet, game.bet * 2);
+    wallet.settle(loser, game.bet, 0);
+    finish(g);
+    reply({ ok: true });
+  }
+
   /* --- Oyun başlatma --- */
-  function create(u, socket, channel, type) {
+  function create(u, socket, channel, type, bet) {
     if (!isText(channel) || !TYPES.includes(type)) return;
+    if (type === 'duel') return createDuel(u, socket, channel, bet);
     // Aynı kanalda aynı türden bitmemiş oyun varsa yenisini açma
     for (const g of games.values()) {
       if (g.msg.channel === channel && g.msg.game.type === type && !g.msg.game.over) return socket.emit('game-error', 'Bu kanalda zaten bu oyun oynanıyor.');
@@ -232,8 +288,13 @@ module.exports = function setupGames({ io, history, pushMessage, newMessage, isT
     if (game.type === 'draw' && action === 'secret') {
       return reply(name === game.drawer ? { word: g.priv.word } : { error: 'Sadece çizen görebilir.' });
     }
+    if (game.type === 'duel' && action === 'accept') return acceptDuel(g, name, reply);
     if (action === 'end' && name === game.by) {
       if (game.type === 'draw') game.word = g.priv.word;
+      if (game.type === 'duel') {
+        wallet.give(game.by, game.bet); // kabul edilmeden iptal: para iade
+        game.cancelled = true;
+      }
       finish(g);
       return reply({ ok: true });
     }
@@ -258,9 +319,9 @@ module.exports = function setupGames({ io, history, pushMessage, newMessage, isT
 
   return {
     register(socket, me) {
-      socket.on('game-new', ({ channel, type } = {}) => {
+      socket.on('game-new', ({ channel, type, bet } = {}) => {
         const u = me();
-        if (u) create(u, socket, channel, type);
+        if (u) create(u, socket, channel, type, bet);
       });
       socket.on('game-act', (data, ack) => {
         const u = me();

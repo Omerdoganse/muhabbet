@@ -1,0 +1,102 @@
+// Oyun parası (gerçek para değil): herkes 1000 ₺ ile başlar.
+// Bakiyeler isme göre tutulur ve bir JSON dosyasına kaydedilir.
+const fs = require('fs');
+const path = require('path');
+
+const START = 1000; // başlangıç parası
+const DAILY = 200; // günlük bonus
+const DAY = 24 * 60 * 60 * 1000;
+
+module.exports = function createWallet({ file, onChange }) {
+  let data = {};
+  try {
+    data = JSON.parse(fs.readFileSync(file, 'utf8')) || {};
+  } catch {}
+
+  // Kaydetme: art arda değişiklikleri toplayıp yarım saniyede bir yaz (önce geçici dosyaya, sonra adını değiştir)
+  let saveTimer = null;
+  function saveNow() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file + '.tmp', JSON.stringify(data));
+      fs.renameSync(file + '.tmp', file);
+    } catch (e) {
+      console.log('Bakiye kaydedilemedi:', e.message);
+    }
+  }
+  const save = () => { saveTimer ||= setTimeout(saveNow, 500); };
+
+  const key = (name) => String(name).trim().toLocaleLowerCase('tr');
+  function get(name) {
+    const k = key(name);
+    if (!data[k]) {
+      data[k] = { name, balance: START, won: 0, lost: 0, played: 0, best: 0, daily: 0 };
+      save();
+    }
+    data[k].name = name; // görünen ad (büyük/küçük harf) son girişteki gibi olsun
+    return data[k];
+  }
+  const pub = (r) => ({ name: r.name, balance: r.balance, won: r.won, lost: r.lost, played: r.played, best: r.best, daily: r.daily });
+
+  // Bahsi al (yetmiyorsa hata mesajı döner)
+  function take(name, bet) {
+    const r = get(name);
+    if (!Number.isInteger(bet) || bet < 10) return 'En az 10 ₺ yatırabilirsin.';
+    if (bet > 1_000_000) return 'En fazla 1.000.000 ₺ yatırabilirsin.';
+    if (r.balance < bet) return `Yeterli paran yok (${r.balance} ₺).`;
+    r.balance -= bet;
+    save();
+    onChange(r);
+    return null;
+  }
+  // Oyun bitti: kazancı ver ve istatistiği yaz (net = kazanç - bahis)
+  function settle(name, bet, payout) {
+    const r = get(name);
+    r.balance += payout;
+    r.played++;
+    const net = payout - bet;
+    if (net > 0) r.won += net;
+    if (net < 0) r.lost += -net;
+    if (net > r.best) r.best = net;
+    save();
+    onChange(r);
+    return r;
+  }
+  // Bahissiz ödül (mini oyun kazananlara) veya iade
+  function give(name, amount) {
+    const r = get(name);
+    r.balance += amount;
+    save();
+    onChange(r);
+    return r;
+  }
+  function daily(name) {
+    const r = get(name);
+    const wait = r.daily + DAY - Date.now();
+    if (wait > 0) return { error: `Günlük bonus için ${Math.ceil(wait / 3600000)} saat daha bekle.` };
+    r.daily = Date.now();
+    r.balance += DAILY;
+    save();
+    onChange(r);
+    return { ok: true, amount: DAILY };
+  }
+  function top(n = 20) {
+    return Object.values(data)
+      .sort((a, b) => b.balance - a.balance)
+      .slice(0, n)
+      .map(pub);
+  }
+
+  // Sunucu kapanırken bekleyen kaydı yaz
+  for (const sig of ['SIGINT', 'SIGTERM']) {
+    process.on(sig, () => {
+      if (saveTimer) saveNow();
+      process.exit(0);
+    });
+  }
+  process.on('exit', () => { if (saveTimer) saveNow(); });
+
+  return { get: (n) => pub(get(n)), take, settle, give, daily, top, START, DAILY };
+};

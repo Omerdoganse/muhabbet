@@ -677,3 +677,87 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px r
 /* Ayarlar: giriş/çıkış seviyesi kaydırıcıları */
 .level { width: 100%; accent-color: var(--accent); margin: 6px 0 4px; }
 .level-val { float: right; color: var(--accent); }
+
+/* =================== KUMARHANE =================== */
+.coin-btn {
+  border: none; background: linear-gradient(135deg, #ffd54a, #ffb020); color: #4a3300; font-weight: 800;
+  height: 36px; padding: 0 12px; border-radius: 12px; font-size: 14px; white-space: nowrap; box-shadow: 0 2px 8px rgba(255, 176, 32, .35);
+}
+.coin-btn:hover { transform: translateY(-1px); }
+.casino-card { width: 760px; max-width: calc(100vw - 40px); max-height: calc(100vh - 40px); overflow-y: auto; gap: 12px; }
+.cz-head { display: flex; align-items: center; gap: 12px; }
+.cz-head h2 { margin: 0; flex: 1; }
+.cz-bal { font-size: 20px; font-weight: 900; color: #c98a00; }
+.cz-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.cz-tab { border: 2px solid var(--border); background: var(--surface); color: var(--text); border-radius: 12px; padding: 7px 12px; font-weight: 700; font-size: 14px; }
+.cz-tab.on { border-color: var(--accent); background: var(--active); color: var(--accent); }
+.cz-body { display: flex; flex-direction: column; gap: 12px; min-height: 330px; }
+.cz-bet { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cz-bet input { width: 110px; padding: 8px 10px; border: 2px solid var(--border); border-radius: 12px; font-weight: 800; background: var(--surface); color: var(--text); }
+.cz-label { font-weight: 800; color: var(--muted); }
+.cz-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.cz-result { min-height: 30px; font-size: 20px; font-weight: 900; text-align: center; }
+.cz-result.win { color: var(--green); animation: pop .3s; }
+.cz-result.lose { color: var(--red); }
+.cz-result.push { color: var(--muted); }
+.chip.on { border-color: var(--accent); background: var(--active); color: var(--accent); }
+.g-prize { font-weight: 800; color: #c98a00; font-size: 13px; }
+
+/* Blackjack */
+.bj-table { background: radial-gradient(circle at 50% 30%, #1f8a52, #0f5c35); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 14px; color: #fff; }
+.bj-label { font-weight: 800; opacity: .9; margin-bottom: 6px; }
+.bj-cards { display: flex; gap: 8px; min-height: 92px; flex-wrap: wrap; }
+.pcard {
+  width: 64px; height: 92px; background: #fff; color: #1d1d1d; border-radius: 9px; box-shadow: 0 3px 8px rgba(0, 0, 0, .35);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 900; animation: deal .25s ease-out;
+}
+.pcard.red { color: #d3132f; }
+.pcard .pc-r { font-size: 24px; line-height: 1; }
+.pcard .pc-s { font-size: 26px; line-height: 1.1; }
+.pcard.back { background: repeating-linear-gradient(45deg, #7c5cff 0 6px, #5b3fe0 6px 12px); color: transparent; }
+@keyframes deal { from { transform: translateY(-20px) rotate(-6deg); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Rulet */
+.rl-ball {
+  width: 96px; height: 96px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  font-size: 36px; font-weight: 900; border: 6px solid #c9a227; box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
+}
+.rl-ball.red, .rl-num.red { background: #d3132f; }
+.rl-ball.black, .rl-num.black { background: #1d1d1d; }
+.rl-ball.green, .rl-num.green { background: #1f8a52; }
+.rl-ball.spin { transform: rotate(20deg); }
+.rl-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.rl-nums { display: grid; grid-template-columns: repeat(13, 1fr); gap: 4px; width: 100%; margin-top: 4px; }
+.rl-num { border: 2px solid transparent; color: #fff; border-radius: 6px; padding: 5px 0; font-weight: 800; font-size: 13px; }
+.rl-num.on { border-color: #ffd54a; box-shadow: 0 0 0 2px #ffd54a; }
+
+/* Slot */
+.slot-reels { display: flex; justify-content: center; gap: 10px; background: linear-gradient(#3b2a6b, #20163d); padding: 18px; border-radius: 18px; }
+.slot-reel { width: 96px; height: 96px; background: #fff; border-radius: 14px; display: grid; place-items: center; font-size: 54px; box-shadow: inset 0 -6px 0 rgba(0, 0, 0, .12); }
+.slot-reel.spin { filter: blur(1.5px); transform: translateY(3px); }
+.slot-pay { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); justify-content: center; }
+
+/* Zar ve yazı-tura */
+.dice-row { display: flex; justify-content: center; gap: 18px; }
+.die { font-size: 90px; line-height: 1; color: var(--text); }
+.die.shake { transform: rotate(14deg); }
+.coin {
+  width: 110px; height: 110px; margin: 0 auto; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffe680, #e0a800);
+  display: grid; place-items: center; font-size: 22px; font-weight: 900; color: #6b4a00; border: 5px solid #c98a00;
+}
+.coin.flip { animation: flip .18s linear infinite; }
+@keyframes flip { 50% { transform: scaleX(.1); } }
+.duel-pot { font-size: 22px; font-weight: 900; color: #c98a00; }
+
+/* Sıralama */
+.rank-table { display: flex; flex-direction: column; gap: 2px; }
+.rank-row { display: grid; grid-template-columns: 40px 1.6fr 1fr 1fr .6fr 1fr; gap: 8px; padding: 8px 10px; border-radius: 10px; align-items: center; font-size: 14px; }
+.rank-row:nth-child(even) { background: var(--surface-2); }
+.rank-row.head { font-weight: 800; color: var(--muted); font-size: 12px; background: none; }
+.rank-row.me { outline: 2px solid var(--accent); }
+.rank-pos { font-weight: 900; text-align: center; }
+.rank-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-bal { font-weight: 900; color: #c98a00; }
+.rank-row .up { color: var(--green); font-weight: 700; }
+.rank-row .down { color: var(--red); font-weight: 700; }
+:is([data-theme='edge'],[data-theme='brutal'],[data-theme='terminal']) :is(.rl-ball, .coin) { border-radius: 50% !important; }

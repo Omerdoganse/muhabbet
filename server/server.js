@@ -21,7 +21,7 @@ const HISTORY_LIMIT = 100;
 const MAX_FILE = 25 * 1024 * 1024;
 const TOO_BIG = "Dosya 25 MB'dan büyük olamaz";
 const FILE_TTL = 3 * 24 * 60 * 60 * 1000;
-const UPLOAD_DIR = path.join(__dirname, 'uploads');
+const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(__dirname, 'uploads');
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
 const AUDIO_EXT = new Set(['.wav', '.mp3', '.ogg', '.m4a']);
 const INLINE_EXT = new Set([...IMAGE_EXT, ...AUDIO_EXT]);
@@ -60,7 +60,7 @@ function channelList() {
 const broadcastChannels = () => io.emit('channels', channelList());
 
 /* ---------------- HTTP ---------------- */
-app.use(express.static(path.join(__dirname, '..', 'client', 'app')));
+app.use(express.static(process.env.STATIC_DIR || path.join(__dirname, '..', 'client', 'app')));
 app.get('/health', (_req, res) => res.json({ ok: true }));
 
 app.use('/upload', (req, res, next) => {
@@ -153,8 +153,25 @@ function newMessage(u, channel, extra) {
   return { id: ++msgCounter, channel, userId: u.id, name: u.name, text: '', file: null, ts: now(), ...extra };
 }
 
+// Oyun parası (wallet.js): bakiyeler DATA_DIR klasöründe saklanır
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+let lbTimer = null;
+const wallet = require('./wallet')({
+  file: path.join(DATA_DIR, 'wallet.json'),
+  onChange(rec) {
+    // Kişinin açık olan her penceresine yeni bakiyeyi gönder
+    for (const u of users.values()) if (u.name.toLocaleLowerCase('tr') === rec.name.toLocaleLowerCase('tr')) io.to(u.id).emit('wallet', { balance: rec.balance });
+    // Sıralama tablosunu en fazla saniyede bir herkese gönder
+    lbTimer ||= setTimeout(() => {
+      lbTimer = null;
+      io.emit('leaderboard', wallet.top());
+    }, 1000);
+  },
+});
+const casinoApi = require('./casino')({ io, wallet });
+
 // Mini oyunlar (games.js)
-const gamesApi = require('./games')({ io, history, pushMessage, newMessage, isText: (id) => isText(id), cleanText });
+const gamesApi = require('./games')({ io, history, pushMessage, newMessage, isText: (id) => isText(id), cleanText, wallet });
 
 /* ---------------- Geçici odalar ---------------- */
 function deleteTempRoom(id) {
@@ -373,6 +390,7 @@ io.on('connection', (socket) => {
   });
 
   gamesApi.register(socket, me);
+  casinoApi.register(socket, me);
 
   /* --- Geçici odalar --- */
   socket.on('create-room', ({ name } = {}, ack) => {
@@ -522,6 +540,11 @@ io.on('connection', (socket) => {
   });
 });
 
+// Deneme exe'sinde (sunucu uygulamanın içinde) port doluysa ikinci pencere mevcut sunucuyu kullanır
+server.on('error', (e) => {
+  console.log('Sunucu başlatılamadı:', e.message);
+  if (!process.env.EMBEDDED) process.exit(1);
+});
 server.listen(PORT, () => {
   console.log(`Muhabbet sunucusu çalışıyor: http://localhost:${PORT}`);
 });

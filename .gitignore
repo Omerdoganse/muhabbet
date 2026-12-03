@@ -19,3 +19,10 @@ client/app/config.js
 *.log
 Thumbs.db
 desktop.ini
+
+# Oyun parası bakiyeleri (sunucu verisi)
+server/data/
+
+# Deneme exe'leri
+deneme exe/
+client/dist-deneme/
