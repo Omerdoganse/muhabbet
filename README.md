@@ -122,6 +122,8 @@ Sunucu varsayılan olarak `3000` portunda çalışır. Dışarıdan erişim içi
 | `ADMIN_PASSWORD` | Admin paneli şifresi |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Mesaj geçmişi, para ve istatistikler sunucu yeniden başlasa da kaybolmaz |
 | `DATA_DIR` | Upstash yoksa verilerin kaydedileceği klasör |
+| `CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN` | Cloudflare TURN anahtarı: telefon hotspot'u / CGNAT yüzünden doğrudan bağlanamayanların sesi bu aracı sunucudan geçer |
+| `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` | Cloudflare yerine başka bir TURN sunucusu (ör. Metered) |
 
-> Not: Ses P2P olduğu için çok katı NAT veya kurumsal ağlarda bazı kişiler bağlanamayabilir.
-> Bu durumda bir TURN sunucusu eklemek gerekir (`client/app/renderer.js` içindeki `ICE` listesi).
+> Not: Ses P2P olduğu için telefon hotspot'u, CGNAT veya kurumsal ağlarda bazı kişiler doğrudan bağlanamaz.
+> Yukarıdaki TURN ayarları girilirse bu kişilerin sesi aracı sunucudan geçer (`server/turn.js`).

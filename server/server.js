@@ -416,6 +416,13 @@ io.on('connection', (socket) => {
     console.log(`+ ${name}${renamed ? ' (küfürlü isim)' : ''} bağlandı (${users.size} çevrimiçi)`);
   });
 
+  // TURN aracı sunucu bilgisi (turn.js): sadece içeri girmiş kişilere
+  socket.on('ice', async (ack) => {
+    if (typeof ack !== 'function') return;
+    if (!me()) return ack({ iceServers: [] });
+    ack({ iceServers: await require('./turn').iceServers() });
+  });
+
   socket.on('join-voice', (channel) => {
     const u = me();
     if (!u || !isVoice(channel)) return;

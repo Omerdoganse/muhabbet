@@ -12,13 +12,24 @@ const DEFAULT_SERVER = window.MUHABBET_CONFIG?.defaultServer || 'http://localhos
 const MAX_FILE = 25 * 1024 * 1024;
 const CLIP_SECONDS = 30;
 
-const ICE = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun.cloudflare.com:3478' },
-  ],
-};
+const STUN = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+];
+const ICE = { iceServers: [...STUN] };
+// TURN aracı sunucu: doğrudan bağlanamayanlar (telefon hotspot'u, CGNAT) için sunucudan alınır
+function loadIce(socket) {
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, 5000);
+    socket.emit('ice', (r) => {
+      clearTimeout(t);
+      const turn = Array.isArray(r?.iceServers) ? r.iceServers : [];
+      ICE.iceServers = [...STUN, ...turn];
+      resolve();
+    });
+  });
+}
 const AVATARS = ['🐱', '🐶', '🦊', '🐼', '🐨', '🐯', '🦁', '🐸', '🐵', '🐰', '🐻', '🐧', '🦄', '🐙', '🐹', '🐲'];
 const AVATAR_BG = ['#ffd9e8', '#d4ebff', '#fff1b8', '#e6ddff', '#d3f5e3', '#ffe2c6'];
 const BUBBLES = ['c-blue', 'c-yellow', 'c-pink', 'c-purple', 'c-green', 'c-orange'];
@@ -465,6 +476,7 @@ async function connect(name, url) {
       });
     }
     socket.on('init', (d) => {
+      S.iceReady = loadIce(socket);
       if (first) {
         first = false;
         clearTimeout(timer);
@@ -2133,6 +2145,7 @@ async function joinVoice(ch) {
     toast('Mikrofona erişilemedi: ' + micErrorText(err), 12000);
     return;
   }
+  await S.iceReady; // TURN bilgisi gelmiş olsun (en fazla 5 sn)
   if (S.myVoice) leaveVoice(true);
   S.myVoice = ch;
   S.socket.emit('join-voice', ch);
@@ -2190,9 +2203,16 @@ function makePeer(id, initiator) {
   pc.ontrack = (e) => onTrack(p, e);
   pc.onconnectionstatechange = () => {
     if (pc.connectionState === 'failed') {
+      // Önce bir kez yeniden dene (ağ değişmiş olabilir), olmazsa haber ver
+      if (!p.restarted) {
+        p.restarted = true;
+        try { pc.restartIce(); return; } catch {}
+      }
       const u = userById(id);
-      toast(`${u ? u.name : 'Bir kullanıcı'} ile bağlantı kurulamadı (ağ/NAT engeli).`);
+      const hasTurn = ICE.iceServers.length > STUN.length;
+      toast(`${u ? u.name : 'Bir kullanıcı'} ile bağlantı kurulamadı (ağ/NAT engeli${hasTurn ? '' : ', TURN sunucusu ayarlı değil'}).`, 8000);
     }
+    if (pc.connectionState === 'connected') p.restarted = false;
   };
   S.peers.set(id, p);
   if (initiator) addLocalTracks(p);
