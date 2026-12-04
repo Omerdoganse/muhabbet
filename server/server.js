@@ -363,7 +363,9 @@ setInterval(() => {
 io.on('connection', (socket) => {
   const me = () => users.get(socket.id);
 
-  socket.on('hello', ({ name } = {}) => {
+  socket.on('hello', ({ name, device } = {}) => {
+    // Cihaz kimliği (uygulamanın bu bilgisayar için ürettiği kod); eski sürümlerde yoksa '?'
+    device = typeof device === 'string' && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(device) ? device : '?';
     name = String(name || '').trim().slice(0, 24) || 'Anonim';
     const renamed = hasProfanity(name);
     if (renamed) name = sinnerName();
@@ -375,7 +377,7 @@ io.on('connection', (socket) => {
     const ip = String(socket.handshake.headers['x-forwarded-for'] || socket.handshake.address || '?').split(',')[0].trim().replace(/^::ffff:/, '');
     users.set(socket.id, {
       id: socket.id, name, voice: null, muted: false, deafened: false, sharing: false, camera: false, status: null, frame: null,
-      ip, since: now(), game: null,
+      ip, device, since: now(), game: null,
     });
     stats.join(users.get(socket.id));
     socket.emit('init', { you: socket.id, ...channelList(), users: userList(), history, now: now(), renamed });

@@ -15,9 +15,10 @@ const lower = (n) => String(n).trim().toLocaleLowerCase('tr');
 
 module.exports = function setupStats({ file, users }) {
   const store = createStore(file);
-  let data = { days: {}, sessions: [], ips: {} };
+  // devices: aynı cihazdan (uygulamanın ürettiği kod) hangi isimlerle ve IP'lerle girildi
+  let data = { days: {}, sessions: [], ips: {}, devices: {} };
   const ready = store.load().then((d) => {
-    if (d && typeof d === 'object') data = { days: d.days || {}, sessions: d.sessions || [], ips: d.ips || {} };
+    if (d && typeof d === 'object') data = { days: d.days || {}, sessions: d.sessions || [], ips: d.ips || {}, devices: d.devices || {} };
   });
   let saveTimer = null;
   const save = () => { saveTimer ||= setTimeout(() => { saveTimer = null; store.save(data); }, 5000); };
@@ -35,13 +36,21 @@ module.exports = function setupStats({ file, users }) {
   }
 
   function join(u) {
-    const s = { id: u.id, name: u.name, ip: u.ip, start: Date.now(), end: null };
+    const s = { id: u.id, name: u.name, ip: u.ip, device: u.device, start: Date.now(), end: null };
     data.sessions.push(s);
     if (data.sessions.length > KEEP_SESSIONS) data.sessions.splice(0, data.sessions.length - KEEP_SESSIONS);
     const ip = (data.ips[u.ip] ||= { names: [], first: Date.now(), last: 0, count: 0 });
     if (!ip.names.includes(u.name)) ip.names.push(u.name);
     ip.last = Date.now();
     ip.count++;
+    if (u.device && u.device !== '?') {
+      const dv = (data.devices[u.device] ||= { names: [], ips: [], first: Date.now(), last: 0, count: 0 });
+      if (!dv.names.includes(u.name)) dv.names.push(u.name);
+      if (!dv.ips.includes(u.ip)) dv.ips.push(u.ip);
+      if (dv.ips.length > 20) dv.ips.splice(0, dv.ips.length - 20);
+      dv.last = Date.now();
+      dv.count++;
+    }
     day(u.name);
     save();
   }
@@ -71,6 +80,7 @@ module.exports = function setupStats({ file, users }) {
     const oldest = dayKey(Date.now() - KEEP_DAYS * 86400000);
     for (const k of Object.keys(data.days)) if (k < oldest) delete data.days[k];
     for (const [ip, v] of Object.entries(data.ips)) if (v.last < Date.now() - KEEP_DAYS * 86400000) delete data.ips[ip];
+    for (const [dv, v] of Object.entries(data.devices)) if (v.last < Date.now() - KEEP_DAYS * 86400000) delete data.devices[dv];
     if (users.size) save();
   }, TICK);
 
@@ -78,7 +88,7 @@ module.exports = function setupStats({ file, users }) {
   function report() {
     const now = Date.now();
     const active = [...users.values()].map((u) => ({
-      name: u.name, ip: u.ip, since: u.since, voice: u.voice, game: u.game, muted: u.muted, admin: !!u.admin,
+      name: u.name, ip: u.ip, device: u.device, since: u.since, voice: u.voice, game: u.game, muted: u.muted, admin: !!u.admin,
     }));
     const days = Object.keys(data.days).sort().reverse().slice(0, 14).map((k) => ({
       day: k,
@@ -87,7 +97,10 @@ module.exports = function setupStats({ file, users }) {
     const ips = Object.entries(data.ips)
       .map(([ip, v]) => ({ ip, ...v }))
       .sort((a, b) => b.last - a.last);
-    return { now, today: dayKey(now), active, days, sessions: data.sessions.slice(-200).reverse(), ips };
+    const devices = Object.entries(data.devices)
+      .map(([device, v]) => ({ device, ...v }))
+      .sort((a, b) => b.last - a.last);
+    return { now, today: dayKey(now), active, days, sessions: data.sessions.slice(-200).reverse(), ips, devices };
   }
 
   return { ready, join, leave, message, report };

@@ -1126,3 +1126,11 @@ html.no-anim[data-theme='glass'] :is(.modal-card, .emoji-panel) { background: rg
 .bjt-tag.lose, .bjt-tag.bust { background: rgba(255, 92, 122, .3); color: #ffd0da; }
 @media (max-width: 820px) { .bjt-seats { grid-template-columns: repeat(3, 1fr); } }
 html.no-anim :is(.bjt-seat, .bjt-tag, .bjt-timer) { animation: none !important; transition: none !important; }
+
+/* Admin paneli: cihaz kodu */
+.ap-dev {
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--accent); border-radius: 8px; padding: 2px 7px;
+  font: 700 12px 'Cascadia Mono', Consolas, monospace; justify-self: start; cursor: pointer;
+}
+.ap-dev:hover { border-color: var(--accent); }
+.ap-row.ap-focus { background: var(--active); box-shadow: inset 3px 0 0 var(--accent); }

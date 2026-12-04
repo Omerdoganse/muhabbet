@@ -131,6 +131,7 @@ const AP_TABS = [
   ['usage', '📊 Günlük kullanım'],
   ['sessions', '📜 Girişler'],
   ['ips', '🌐 IP\'ler'],
+  ['devices', '💻 Cihazlar'],
   ['money', '💰 Oyuncular'],
   ['manage', '⚙️ Yönetim'],
 ];
@@ -183,7 +184,7 @@ function renderAdminPanel() {
   slideTabs(tabs);
   const body = $('#ap-body');
   body.replaceChildren();
-  ({ active: apActive, usage: apUsage, sessions: apSessions, ips: apIps, money: apMoney, manage: apManage }[AP.tab])(body);
+  ({ active: apActive, usage: apUsage, sessions: apSessions, ips: apIps, devices: apDevices, money: apMoney, manage: apManage }[AP.tab])(body);
 }
 // İşlem yap, sonucu göster, paneli tazele
 async function apDo(data, okMsg) {
@@ -199,9 +200,10 @@ function apActive(body) {
   const now = Date.now() + AP.offset;
   body.appendChild(el('div', 'ap-sum', `🟢 Şu an ${d.active.length} kişi bağlı`));
   body.appendChild(apTable(
-    ['İsim', 'IP', 'Ne zamandır bağlı', 'Nerede', 'Ne oynuyor'],
+    ['İsim', 'Cihaz', 'IP', 'Ne zamandır bağlı', 'Nerede', 'Ne oynuyor'],
     d.active.map((u) => [
       (u.admin ? '👑 ' : '') + u.name,
+      deviceCell(u.device),
       u.ip,
       fmtDur(now - u.since),
       u.voice ? `🔊 ${chName(u.voice)}${u.muted ? ' (mikrofon kapalı)' : ''}` : 'Sohbette',
@@ -239,8 +241,8 @@ function apUsage(body) {
 function apSessions(body) {
   const now = Date.now() + AP.offset;
   body.appendChild(apTable(
-    ['İsim', 'IP', 'Giriş', 'Çıkış', 'Süre'],
-    AP.data.sessions.map((s) => [s.name, s.ip, fmtClock(s.start), s.end ? fmtClock(s.end) : '🟢 hâlâ bağlı', fmtDur((s.end || now) - s.start)]),
+    ['İsim', 'Cihaz', 'IP', 'Giriş', 'Çıkış', 'Süre'],
+    AP.data.sessions.map((s) => [s.name, deviceCell(s.device), s.ip, fmtClock(s.start), s.end ? fmtClock(s.end) : '🟢 hâlâ bağlı', fmtDur((s.end || now) - s.start)]),
   ));
 }
 
@@ -255,6 +257,37 @@ function apIps(body) {
     }),
   ));
   body.appendChild(el('p', 'hint', 'Aynı evdeki herkes aynı IP\'yi kullanabilir; birden çok isim her zaman aynı kişi demek değildir.'));
+}
+
+// Cihaz kodu hücresi: tıklayınca Cihazlar sekmesinde o cihaz gösterilir
+function deviceCell(dev) {
+  if (!dev || dev === '?') return el('span', 'hint', 'eski sürüm');
+  const b = button(dev, () => { AP.tab = 'devices'; AP.devFocus = dev; renderAdminPanel(); }, 'ap-dev', 'Bu cihazdan girilen tüm isimleri gör');
+  return b;
+}
+
+// 💻 Cihazlar: aynı bilgisayardan hangi isimlerle ve hangi IP'lerden girildi (IP değişse de cihaz kodu aynı kalır)
+function apDevices(body) {
+  const list = AP.data.devices || [];
+  const focus = AP.devFocus;
+  AP.devFocus = null;
+  const multi = list.filter((x) => x.names.length > 1).length;
+  body.appendChild(el('div', 'ap-sum', `💻 ${list.length} cihaz · ${multi} cihazdan birden çok isimle girilmiş`));
+  const t = apTable(
+    ['Cihaz', 'Bu cihazdan kullanılan isimler', 'IP\'ler', 'Giriş sayısı', 'Son giriş'],
+    list.map((x) => {
+      const names = el('span', x.names.length > 1 ? 'ap-multi' : null, x.names.join(', '));
+      if (x.names.length > 1) names.title = 'Aynı bilgisayardan birden çok isimle girilmiş';
+      return [el('b', null, x.device), names, x.ips.join(', '), String(x.count), fmtClock(x.last)];
+    }),
+  );
+  body.appendChild(t);
+  // Başka sekmeden tıklanan cihaz: satırını parlat ve göster
+  if (focus) {
+    const row = [...t.querySelectorAll('.ap-row')].find((r) => r.firstChild?.textContent === focus);
+    if (row) { row.classList.add('ap-focus'); requestAnimationFrame(() => row.scrollIntoView({ block: 'center' })); }
+  }
+  body.appendChild(el('p', 'hint', 'Cihaz kodu, uygulamanın o bilgisayar için ilk açılışta ürettiği rastgele koddur. IP veya isim değişse de aynı kalır; sadece uygulamanın verileri silinirse ya da başka bilgisayardan girilirse değişir. "eski sürüm" yazanlar henüz yeni arayüzü yüklememiş (uygulamayı yeniden açınca gelir).'));
 }
 
 // 💰 Oyuncular: para ver/al/ayarla, at, yasakla

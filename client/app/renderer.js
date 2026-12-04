@@ -334,6 +334,20 @@ const modalObserver = new MutationObserver((muts) => {
 });
 document.querySelectorAll('.modal').forEach((m) => modalObserver.observe(m, { attributes: true, attributeFilter: ['class'], attributeOldValue: true }));
 
+// Cihaz kimliği: bu bilgisayar için ilk açılışta bir kez üretilen rastgele kod (ör. K7QX-M2PA).
+// IP değişse, isim değişse de aynı kalır; sadece admin panelinde görünür.
+function deviceId() {
+  let id = localStorage.getItem('deviceId');
+  if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(id || '')) {
+    const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // karışan harfler (0/O, 1/I) yok
+    const r = crypto.getRandomValues(new Uint8Array(8));
+    const s = [...r].map((b) => abc[b % abc.length]).join('');
+    id = s.slice(0, 4) + '-' + s.slice(4);
+    localStorage.setItem('deviceId', id);
+  }
+  return id;
+}
+
 /* ---------------- Genel pencere ---------------- */
 let dialogClose = null;
 function openDialog(title, body, actions = []) {
@@ -411,7 +425,7 @@ async function connect(name, url) {
     }, 60000); // uyuyan ücretsiz sunucunun uyanması için bekle
 
     socket.on('connect', () => {
-      socket.emit('hello', { name });
+      socket.emit('hello', { name, device: deviceId() });
       $('#conn-dot').classList.remove('off');
     });
     // Yasaklıysa beklemeden giriş ekranında sebebi göster
