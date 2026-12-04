@@ -2836,10 +2836,10 @@ function applyGlass(v) {
 }
 applyGlass(localStorage.getItem('glass') ?? 70);
 $('#glass-level').oninput = (e) => applyGlass(e.target.value);
-$('#glass-row').classList.toggle('hidden', (localStorage.getItem('theme') || 'fun') !== 'glass');
+$('#glass-row').classList.toggle('hidden', (localStorage.getItem('theme') || 'glass') !== 'glass');
 function renderThemePicker() {
   const box = $('#theme-picker');
-  const cur = localStorage.getItem('theme') || 'fun';
+  const cur = localStorage.getItem('theme') || 'glass'; // ilk açan herkes cam temasıyla karşılaşır
   box.replaceChildren();
   for (const t of THEMES) {
     const b = button('', () => applyTheme(t.id), 'theme-opt' + (t.id === cur ? ' on' : ''), t.name);

@@ -6,7 +6,7 @@
   <title>Muhabbet</title>
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="stylesheet" href="style.css" />
-  <script>/* Seçili temayı sayfa çizilmeden uygula (açılışta renk sıçraması olmasın) */ try { var t = localStorage.getItem("theme"); if (t && t !== "fun") document.documentElement.dataset.theme = t; } catch (e) {}</script>
+  <script>/* Seçili temayı sayfa çizilmeden uygula (açılışta renk sıçraması olmasın) */ try { var t = localStorage.getItem("theme") || "glass"; if (t !== "fun") document.documentElement.dataset.theme = t; } catch (e) {}</script>
 </head>
 <body>
   <!-- Arka plan süsleri -->
