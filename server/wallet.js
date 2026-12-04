@@ -116,5 +116,12 @@ module.exports = function createWallet({ file, onChange }) {
   }
   const all = () => top(Infinity);
 
-  return { ready, remote: store.remote, get: (n) => pub(get(n)), take, settle, give, daily, top, all, set, resetAll, START, DAILY };
+  // Filtre eklenmeden önce açılmış küfürlü isimli kayıtları sil (para tablosunda görünmesinler)
+  function purge(isBadName) {
+    const gone = Object.keys(data).filter((k) => isBadName(data[k].name));
+    for (const k of gone) delete data[k];
+    if (gone.length) save();
+    return gone;
+  }
+  return { ready, remote: store.remote, get: (n) => pub(get(n)), take, settle, give, daily, top, all, set, resetAll, purge, START, DAILY };
 };

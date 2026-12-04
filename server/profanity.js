@@ -14,7 +14,9 @@ const PREFIX = [
 ];
 // Kelimenin herhangi bir yerinde geçiyorsa küfür (bitişik yazılanlar: "ananısikeyim")
 // (tekrar eden harfler tek yazılır: "yarrak" → "yarak" gibi; o yüzden burada tek harfli yazılır)
-const ANYWHERE = ['siktir', 'sikti', 'sikeyim', 'sikerim', 'sikiyim', 'sikim', 'siken', 'sikik', 'sikis', 'sikip', 'sikmek', 'sikecek', 'sikiyo', 'sikilmis', 'sikicem', 'sikerler', 'orospu', 'orosbu', 'oruspu', 'dalyarak', 'aminakoy', 'aminak', 'pezevenk', 'amcik', 'amk'];
+const ANYWHERE = ['siktir', 'sikti', 'sikeyim', 'sikerim', 'sikiyim', 'sikim', 'siken', 'sikik', 'sikis', 'sikip', 'sikmek', 'sikecek', 'sikiyo', 'sikilmis', 'sikicem', 'sikerler', 'orospu', 'orosbu', 'oruspu', 'dalyarak', 'aminakoy', 'aminak', 'pezevenk', 'amcik', 'amk',
+  // İngilizce (tekrar eden harfler tek yazılır: "pussy" → "pusy")
+  'pusy', 'fuck', 'bitch', 'ashole', 'cunt', 'dildo', 'porno'];
 // Gizli küfür: araya boşluk, nokta, rastgele işaret konsa da yakalanır ("s i k t i r", "o.r.o.s.p.u", "xxsiktirxx").
 // Sadece uzun ve başka kelimelerle karışmayan kökler (kelimeler arasına yayılabildiği için).
 const HIDDEN = ['siktir', 'sikeyim', 'sikerim', 'sikiyim', 'orospu', 'orosbu', 'oruspu', 'pezevenk', 'aminakoy', 'dalyarak', 'gotveren', 'serefsiz', 'gerizekal'];

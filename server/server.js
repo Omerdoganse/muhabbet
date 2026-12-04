@@ -194,7 +194,7 @@ const wallet = require('./wallet')({
 });
 const casinoApi = require('./casino')({ io, wallet });
 // Canlı para tablosu: herkesin oyun parası (hiç oynamamış çevrimiçi kişiler başlangıç parasıyla görünür)
-const moneyTable = () => ({ start: wallet.START, players: wallet.all() });
+const moneyTable = () => ({ start: wallet.START, players: wallet.all().filter((p) => !hasProfanity(p.name)) });
 // Kullanım istatistikleri (stats.js): girişler, IP'ler, günlük süreler (sadece admin görür)
 const stats = require('./stats')({ file: path.join(DATA_DIR, 'stats.json'), users });
 // Mesaj geçmişi kalıcı: uygulama kapanıp açılınca, sunucu uyuyup uyanınca da eski mesajlar durur.
@@ -374,7 +374,8 @@ io.on('connection', (socket) => {
       return socket.disconnect(true);
     }
     // İsim başka bir bilgisayara aitse girişe izin verme
-    if (!adminApi.claimName(name, device)) {
+    // (küfürlü isim yüzünden "Günahkar" olanlar isim sahiplenmez: herkes aynı Günahkar olabilir)
+    if (!renamed && !adminApi.claimName(name, device)) {
       socket.emit('kicked', `"${name}" ismi başka bir bilgisayara ait. Başka bir isim seç (bu isim senin ise admin kilidi açabilir).`);
       return socket.disconnect(true);
     }
@@ -673,6 +674,15 @@ server.on('error', (e) => {
 });
 // Kayıtlı paralar ve admin ayarları yüklenince bağlantı kabul etmeye başla
 Promise.all([wallet.ready, adminApi.ready, stats.ready, historyReady]).finally(() => {
+  // Filtre güncellenmeden önce girilmiş küfürlü isimleri temizle: para kayıtları silinir, eski mesajlarda isim "Günahkar" olur
+  const gone = wallet.purge(hasProfanity);
+  if (gone.length) console.log('Küfürlü isimli para kayıtları silindi:', gone.length);
+  for (const c of Object.keys(history)) {
+    for (const m of history[c] || []) {
+      if (m.name && hasProfanity(m.name)) m.name = 'Günahkar';
+      if (typeof m.text === 'string' && m.text) m.text = censor(m.text);
+    }
+  }
   server.listen(PORT, () => {
     console.log(`Muhabbet sunucusu çalışıyor: http://localhost:${PORT}` + (wallet.remote ? ' (kayıtlar: Upstash)' : ' (kayıtlar: disk)'));
   });
