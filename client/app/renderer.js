@@ -1954,34 +1954,52 @@ function getMic(audio, ms = 6000) {
 
 function micErrorText(err) {
   switch (err.name) {
-    case 'NotAllowedError': return 'Mikrofon izni yok. Windows Ayarlar > Gizlilik > Mikrofon kısmından masaüstü uygulamalarına izin ver.';
-    case 'NotFoundError': return 'Hiç mikrofon bulunamadı.';
-    case 'NotReadableError': return 'Mikrofon başka bir uygulama tarafından kullanılıyor olabilir.';
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return 'Windows mikrofonu engelliyor. Başlat > Ayarlar > Gizlilik ve güvenlik > Mikrofon: "Mikrofon erişimi" ve "Masaüstü uygulamalarının mikrofona erişmesine izin ver" açık olsun, sonra Muhabbet\'i kapatıp aç.';
+    case 'NotFoundError':
+    case 'OverconstrainedError':
+      return 'Windows hiç mikrofon görmüyor. Mikrofonu çıkarıp tak; Ayarlar > Sistem > Ses > Giriş kısmında mikrofon görünüyor ve "İzin ver" seçili mi bak.';
+    case 'NotReadableError':
+    case 'AbortError':
+      return 'Mikrofon açılamadı: başka bir program (Discord, Zoom, oyun) tutuyor olabilir. O programı kapat ya da Denetim Masası > Ses > Kayıt > mikrofon > Özellikler > Gelişmiş\'te "Uygulamaların bu cihazın özel denetimini almasına izin ver" işaretini kaldır.';
     case 'TimeoutError': return 'Mikrofon cevap vermedi. Ayarlar (⚙️) kısmından başka bir mikrofon seç.';
-    default: return err.message;
+    default: return `${err.message || 'bilinmeyen hata'} (${err.name || '?'})`;
   }
 }
 
 async function ensureMic() {
   if (S.stream) return S.stream;
+  let firstErr = null;
   try {
     S.stream = await getMic(micConstraints());
   } catch (err) {
-    if (err.name === 'NotAllowedError') throw err;
+    firstErr = err;
+    if (err.name === 'NotAllowedError' || err.name === 'SecurityError') throw err;
+    // Bazı ses sürücüleri yankı/gürültü engelleme ayarlarıyla açılmıyor ya da ilk açılış yavaş:
+    // hiçbir ayar vermeden, daha uzun bekleyerek varsayılan mikrofonu dene
+    try {
+      S.stream = await getMic(true, 10000);
+    } catch {}
+  }
+  if (!S.stream) {
     // Seçili/varsayılan mikrofon çalışmadı: diğer mikrofonları sırayla dene
-    const devices = (await navigator.mediaDevices.enumerateDevices()).filter(
-      (d) => d.kind === 'audioinput' && !['default', 'communications', S.micId].includes(d.deviceId),
-    );
+    let devices = [];
+    try {
+      devices = (await navigator.mediaDevices.enumerateDevices()).filter(
+        (d) => d.kind === 'audioinput' && d.deviceId && !['default', 'communications'].includes(d.deviceId),
+      );
+    } catch {}
     for (const d of devices) {
       try {
-        S.stream = await getMic({ ...micConstraints(), deviceId: { exact: d.deviceId } }, 4000);
+        S.stream = await getMic({ deviceId: { exact: d.deviceId } }, 5000);
         S.micId = d.deviceId;
         localStorage.setItem('micId', S.micId);
         toast('Mikrofon olarak "' + (d.label || 'diğer cihaz') + '" kullanılıyor.');
         break;
       } catch {}
     }
-    if (!S.stream) throw err;
+    if (!S.stream) throw firstErr;
   }
   startAnalyser();
   applyMute();
@@ -2074,7 +2092,7 @@ async function joinVoice(ch) {
   try {
     await ensureMic();
   } catch (err) {
-    toast('Mikrofona erişilemedi: ' + micErrorText(err), 6000);
+    toast('Mikrofona erişilemedi: ' + micErrorText(err), 12000);
     return;
   }
   if (S.myVoice) leaveVoice(true);
@@ -3136,7 +3154,7 @@ $('#settings-btn').onclick = async () => {
   try {
     await ensureMic(); // cihaz adlarını görmek ve seviye göstergesi için
   } catch (err) {
-    toast('Mikrofona erişilemedi: ' + micErrorText(err), 6000);
+    toast('Mikrofona erişilemedi: ' + micErrorText(err), 12000);
   }
   fillDevices();
 };
