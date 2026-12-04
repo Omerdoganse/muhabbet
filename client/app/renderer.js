@@ -1066,6 +1066,15 @@ function renderHeader() {
 }
 
 function renderMessages() {
+  // Kanal değişince mesaj alanı yumuşakça kayarak gelir
+  const vk = viewKey(S.view);
+  if (vk !== lastViewKey) {
+    const mb = $('#messages');
+    mb.classList.remove('view-in');
+    void mb.offsetWidth;
+    if (lastViewKey !== null) mb.classList.add('view-in');
+    lastViewKey = vk;
+  }
   if (S.view.type === 'money') return renderMoneyView();
   const box = $('#messages');
   box.replaceChildren();
@@ -1105,6 +1114,59 @@ function renderMessages() {
   renderHeader();
 }
 
+/* ---------------- Animasyonlu geçişler ---------------- */
+// Kanal listesinde seçili kanalın arkasında duran, kanaldan kanala kayarak giden ışıklı seçim
+let glowRaf = 0;
+function moveGlow() {
+  cancelAnimationFrame(glowRaf);
+  glowRaf = requestAnimationFrame(() => {
+    const list = document.querySelector('.channels');
+    if (!list) return;
+    let g = list.querySelector('.sel-glow');
+    if (!g) {
+      g = el('div', 'sel-glow');
+      list.prepend(g);
+    }
+    list.querySelectorAll('.channel.sel').forEach((c) => c.classList.remove('sel'));
+    const target = [...list.querySelectorAll('.channel[data-vk]')].find((c) => c.dataset.vk === viewKey(S.view));
+    if (!target || !target.offsetParent) { g.classList.remove('show'); return; }
+    target.classList.add('sel');
+    const first = !g.classList.contains('show');
+    if (first) g.classList.add('no-anim'); // ilk açılışta yukarıdan uçarak gelmesin
+    g.style.transform = `translateY(${target.offsetTop}px)`;
+    g.style.height = target.offsetHeight + 'px';
+    g.style.left = target.offsetLeft + 'px';
+    g.style.width = target.offsetWidth + 'px';
+    g.classList.add('show');
+    if (first) requestAnimationFrame(() => g.classList.remove('no-anim'));
+  });
+}
+// Ses odalarındaki kişi listesi açılıp kapanınca kanalların yeri değişir; ışık da peşinden gitsin
+if (window.ResizeObserver) {
+  const ro = new ResizeObserver(() => moveGlow());
+  ['#text-channels', '#dm-list', '#voice-channels'].forEach((s) => { const n = $(s); if (n) ro.observe(n); });
+}
+
+// Sekmelerde (kumarhane, admin paneli) seçili sekmenin arkasındaki baloncuk eski sekmeden yenisine kayar
+function slideTabs(box) {
+  const on = box.querySelector('.cz-tab.on');
+  if (!on) return;
+  box.classList.add('has-glider');
+  const g = el('div', 'tab-glider no-anim');
+  box.prepend(g);
+  const place = (p) => { g.style.transform = `translate(${p.x}px, ${p.y}px)`; g.style.width = p.w + 'px'; g.style.height = p.h + 'px'; };
+  if (box._glider) place(box._glider);
+  // Pencere yeni açılıyorsa ölçüler bir kare sonra belli olur
+  requestAnimationFrame(() => {
+    const to = { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight };
+    if (!to.w) { g.remove(); box.classList.remove('has-glider'); return; }
+    if (!box._glider) place(to);
+    box._glider = to;
+    requestAnimationFrame(() => { g.classList.remove('no-anim'); place(to); });
+  });
+}
+
+let lastViewKey = null;
 function openView(view) {
   if (viewKey(view) !== viewKey(S.view)) clearReply();
   S.view = view;
@@ -1346,13 +1408,16 @@ function renderTextChannels() {
     const b = badge('c:' + ch.id);
     if (b) d.appendChild(b);
     d.onclick = () => openView({ type: 'channel', id: ch.id });
+    d.dataset.vk = 'c:' + ch.id;
     box.appendChild(d);
   }
   // Canlı para tablosu (mesaj yazılmaz, herkesin parası anlık görünür)
   const m = el('div', 'channel money-channel' + (S.view.type === 'money' ? ' active' : ''));
   m.append(el('span', 'ico', '💰'), el('span', null, 'para-tablosu'), el('span', 'live-dot', 'CANLI'));
   m.onclick = () => openView({ type: 'money' });
+  m.dataset.vk = viewKey({ type: 'money' });
   box.appendChild(m);
+  moveGlow();
 }
 
 /* ---------------- 💰 Canlı para tablosu ---------------- */
@@ -1427,8 +1492,10 @@ function renderDmList() {
     d.appendChild(dot);
     d.appendChild(button('✖', (e) => { e.stopPropagation(); removeDm(name); }, 'dm-x', 'Listeden kaldır / engelle'));
     d.onclick = () => openView({ type: 'dm', name });
+    d.dataset.vk = 'd:' + name;
     box.appendChild(d);
   }
+  moveGlow();
 }
 
 // Özel mesaj konuşmasını listeden kaldır (mesajlar sadece bu bilgisayardan silinir), istenirse engelle
@@ -1490,6 +1557,7 @@ function renderVoiceChannels() {
     };
     d.onmouseenter = () => showPeek(ch, d);
     d.onmouseleave = hidePeek;
+    d.dataset.vk = 'c:' + ch.id;
     box.appendChild(d);
 
     const wrap = el('div', 'voice-users');
@@ -1538,6 +1606,7 @@ function renderVoiceChannels() {
   $('#cam-btn').classList.toggle('on', !!S.camStream);
   $('#yt-btn').classList.toggle('on', !!S.yt?.current);
   $('#pomo-btn').classList.toggle('on', !!S.pomo);
+  moveGlow();
 }
 
 function renderMembers() {
@@ -2741,6 +2810,7 @@ const THEMES = [
   { id: 'serious', name: '💼 Ciddi', colors: ['#eef1f5', '#ffffff', '#2563eb', '#1f2937'] },
   { id: 'dark', name: '🌙 Karanlık', colors: ['#17151f', '#2d2b38', '#8b7bff', '#ff7eb6'] },
   { id: 'light', name: '☀️ Aydınlık', colors: ['#f6f7fb', '#ffffff', '#5b6cff', '#23262f'] },
+  { id: 'glass', name: '🫧 Cam', colors: ['#060a14', '#16243a', '#5ec8ff', '#3ee0c0'] },
   { id: 'edge', name: '◼️ Keskin Gece', colors: ['#07080b', '#181c25', '#00d4ff', '#ff2e88'] },
   { id: 'brutal', name: '⬜ Keskin Beyaz', colors: ['#f2efe6', '#ffe14d', '#ff4d00', '#111111'] },
   { id: 'terminal', name: '🟩 Terminal', colors: ['#000000', '#0a140a', '#39ff14', '#1d3d1a'] },

@@ -107,6 +107,7 @@ function renderTabs() {
       renderTab();
     }, 'cz-tab' + (CZ.tab === id ? ' on' : '')));
   }
+  slideTabs(box);
 }
 function renderTab() {
   const body = $('#cz-body');

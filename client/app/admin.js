@@ -180,6 +180,7 @@ function renderAdminPanel() {
   for (const [id, label] of AP_TABS) {
     tabs.appendChild(button(label, () => { AP.tab = id; renderAdminPanel(); }, 'cz-tab' + (AP.tab === id ? ' on' : '')));
   }
+  slideTabs(tabs);
   const body = $('#ap-body');
   body.replaceChildren();
   ({ active: apActive, usage: apUsage, sessions: apSessions, ips: apIps, money: apMoney, manage: apManage }[AP.tab])(body);

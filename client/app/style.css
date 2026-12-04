@@ -560,7 +560,7 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px r
 
 /* Ayarlardaki tema seçici */
 .theme-picker { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.theme-picker .theme-opt:nth-child(n + 5) .theme-swatch { border-radius: 0; }
+.theme-picker .theme-opt:nth-child(n + 6) .theme-swatch { border-radius: 0; }
 .theme-opt {
   border: 2px solid var(--border); background: var(--surface); color: var(--text); border-radius: 14px; padding: 8px 4px;
   font-size: 12px; font-weight: 700; display: flex; flex-direction: column; align-items: center; gap: 6px;
@@ -677,6 +677,106 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px r
 [data-theme='terminal'] .channel.active { box-shadow: inset 3px 0 0 var(--accent); }
 [data-theme='terminal'] .btn-primary, [data-theme='terminal'] .send-btn { color: #000; }
 [data-theme='terminal'] .channel::before { content: '> '; color: var(--muted); }
+
+/* =================== 🫧 CAM TEMASI =================== */
+/* Koyu, ışık huzmeli arka plan; paneller buzlu cam gibi yarı saydam, kenarlarında ince parlak çizgi */
+[data-theme='glass'] {
+  --text: #e9f1ff; --muted: #8fa3c0; --accent: #5ec8ff; --accent-2: #3ee0c0; --accent-3: #9d8bff;
+  --green: #3ee0a0; --red: #ff6b88;
+  --panel: rgba(255, 255, 255, 0.055); --hover: rgba(255, 255, 255, 0.07); --active: rgba(94, 200, 255, 0.16);
+  --radius: 24px; --shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  --bg:
+    radial-gradient(1200px 500px at 15% 10%, rgba(94, 200, 255, 0.22), transparent 60%),
+    radial-gradient(900px 600px at 90% 85%, rgba(62, 224, 192, 0.16), transparent 60%),
+    radial-gradient(700px 400px at 70% 20%, rgba(157, 139, 255, 0.14), transparent 60%),
+    linear-gradient(160deg, #060a14 0%, #0b1424 45%, #070b16 100%);
+  --surface: rgba(255, 255, 255, 0.07); --surface-2: rgba(255, 255, 255, 0.1); --border: rgba(255, 255, 255, 0.12);
+  --b-blue: rgba(94, 200, 255, 0.16); --b-yellow: rgba(255, 214, 102, 0.14); --b-pink: rgba(255, 126, 182, 0.15);
+  --b-purple: rgba(157, 139, 255, 0.17); --b-green: rgba(62, 224, 160, 0.14); --b-orange: rgba(255, 160, 90, 0.15);
+}
+[data-theme='glass'] body { background-attachment: fixed; }
+[data-theme='glass'] .decor { display: none; }
+[data-theme='glass'] .login { background: var(--bg); }
+[data-theme='glass'] :is(.panel, .login-card) {
+  backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+[data-theme='glass'] .modal { background: rgba(2, 6, 14, 0.5); backdrop-filter: blur(6px); }
+[data-theme='glass'] .modal-card, [data-theme='glass'] .emoji-panel {
+  background: rgba(16, 24, 40, 0.72); backdrop-filter: blur(24px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+[data-theme='glass'] :is(.bubble, .card, .file-card, .round-btn, .tool-btn, .chip, .word-chip) {
+  border: 1px solid rgba(255, 255, 255, 0.08); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+[data-theme='glass'] .card, [data-theme='glass'] .file-card { backdrop-filter: blur(10px); }
+[data-theme='glass'] .file-card:hover { background: var(--surface-2); }
+[data-theme='glass'] :is(input, select, textarea) { background: rgba(255, 255, 255, 0.06); color: var(--text); border-color: var(--border); }
+[data-theme='glass'] :is(input, select, textarea):focus { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(94, 200, 255, 0.15), 0 0 18px rgba(94, 200, 255, 0.25); }
+[data-theme='glass'] .chat-form #chat-input:disabled { background: rgba(255, 255, 255, 0.03); }
+[data-theme='glass'] .chat-header { border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+[data-theme='glass'] .user-panel { background: rgba(255, 255, 255, 0.04); border-top: 1px solid rgba(255, 255, 255, 0.06); }
+[data-theme='glass'] .chat-icon { background: rgba(94, 200, 255, 0.12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12); }
+[data-theme='glass'] .btn-primary, [data-theme='glass'] .send-btn {
+  background: linear-gradient(135deg, #3aa8ff, #2fd6c0); color: #04121c; box-shadow: 0 6px 22px rgba(62, 190, 255, 0.35);
+}
+[data-theme='glass'] .btn-ghost { border-color: var(--border); }
+[data-theme='glass'] .icon-btn.off { background: rgba(255, 107, 136, 0.18); }
+[data-theme='glass'] .voice-status { background: rgba(62, 224, 160, 0.1); border: 1px solid rgba(62, 224, 160, 0.18); }
+[data-theme='glass'] .vs-title { color: var(--green); }
+[data-theme='glass'] :is(.msg-time, .hint) { color: var(--muted); }
+[data-theme='glass'] .drop-overlay { background: rgba(10, 20, 36, 0.8); }
+[data-theme='glass'] ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); }
+[data-theme='glass'] .brand { background: linear-gradient(90deg, #8fe0ff, #5ec8ff, #3ee0c0); -webkit-background-clip: text; background-clip: text; }
+[data-theme='glass'] .sel-glow::after { background: radial-gradient(120px 40px at 0% 50%, rgba(94, 200, 255, 0.35), transparent 70%); }
+
+/* =================== ANİMASYONLU GEÇİŞLER =================== */
+/* Kanal listesinde seçili kanalın arkasındaki ışık, tıklanan kanala kayarak gider */
+.channels { position: relative; }
+.channels .channel { position: relative; z-index: 1; }
+.channels .channel.sel { background: transparent !important; box-shadow: none !important; outline: none !important; }
+.sel-glow {
+  position: absolute; top: 0; left: 0; z-index: 0; pointer-events: none; opacity: 0; border-radius: 14px;
+  background: var(--active); box-shadow: 0 0 22px -6px var(--accent), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: transform .5s cubic-bezier(.34, 1.45, .5, 1), height .3s ease, width .3s ease, opacity .25s;
+}
+.sel-glow::before {
+  content: ''; position: absolute; left: 0; top: 22%; bottom: 22%; width: 3px; border-radius: 3px;
+  background: var(--accent); box-shadow: 0 0 10px var(--accent), 0 0 20px var(--accent);
+}
+.sel-glow::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(120px 40px at 0% 50%, var(--active), transparent 70%); }
+.sel-glow.show { opacity: 1; }
+.sel-glow.no-anim, .tab-glider.no-anim { transition: none !important; }
+[data-theme='serious'] .sel-glow { background: #2563eb; box-shadow: none; }
+[data-theme='serious'] .sel-glow::before, [data-theme='serious'] .sel-glow::after { display: none; }
+[data-theme='serious'] .channels .channel.sel { color: #ffffff; }
+[data-theme='brutal'] .sel-glow { box-shadow: none; outline: 2px solid #111; }
+[data-theme='brutal'] .sel-glow::after { display: none; }
+
+/* Kumarhane / admin paneli sekmeleri: seçili baloncuk eski sekmeden yenisine kayar */
+.cz-tabs.has-glider { position: relative; }
+.cz-tabs.has-glider .cz-tab { position: relative; z-index: 1; background: transparent; transition: color .25s, border-color .25s; }
+.cz-tabs.has-glider .cz-tab.on { border-color: transparent; background: transparent; }
+.tab-glider {
+  position: absolute; top: 0; left: 0; z-index: 0; pointer-events: none; border-radius: 12px;
+  border: 2px solid var(--accent); background: var(--active); box-shadow: 0 0 16px -4px var(--accent);
+  transition: transform .45s cubic-bezier(.34, 1.45, .5, 1), width .3s ease, height .3s ease;
+}
+
+/* Kanal değişince mesajlar yumuşakça kayarak gelir */
+.messages.view-in { animation: viewIn .35s cubic-bezier(.2, .8, .2, 1); }
+@keyframes viewIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+/* Kartların üstüne gelince hafifçe yukarı kalkar */
+.card, .file-card, .theme-opt { transition: transform .2s cubic-bezier(.34, 1.45, .5, 1), box-shadow .2s, background .15s; }
+.card:hover, .file-card:hover, .theme-opt:hover { transform: translateY(-3px); }
+:is([data-theme='serious'],[data-theme='edge'],[data-theme='brutal'],[data-theme='terminal']) :is(.card, .file-card, .theme-opt):hover { transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sel-glow, .tab-glider { transition: none !important; }
+  .messages.view-in { animation: none; }
+}
 
 /* Uygulama simgesi (giriş ekranı) */
 .logo-img { width: 96px; height: 96px; display: block; margin: 0 auto; filter: drop-shadow(0 8px 20px rgba(60, 200, 220, 0.35)); }
