@@ -54,6 +54,9 @@ function casinoAttach(socket) {
     if (CZ.tab === 'rank' && !$('#casino').classList.contains('hidden')) renderTab();
   });
   socket.on('casino-news', (text) => toast(text, 5000));
+  socket.on('bjt', onTable);
+  // Yeniden bağlanınca masayı izlemeye devam et
+  socket.on('init', () => { CZ.watching = false; setWatch(); });
 }
 // Oyun canlanırken bakiye değişimi görünmesin; bitince gerçek bakiye gösterilir
 async function play(fn) {
@@ -70,6 +73,7 @@ async function play(fn) {
 /* ---------------- Pencere ---------------- */
 const TABS = [
   ['bj', '🃏 Blackjack'],
+  ['table', '👥 Ortak Masa'],
   ['roulette', '🎡 Rulet'],
   ['slot', '🎰 Slot'],
   ['dice', '🎲 Zar'],
@@ -86,6 +90,7 @@ function openCasino(tab) {
 }
 function closeCasino() {
   $('#casino').classList.add('hidden');
+  setWatch();
 }
 $('#casino-btn').onclick = () => openCasino();
 $('#cz-close').onclick = closeCasino;
@@ -112,7 +117,8 @@ function renderTabs() {
 function renderTab() {
   const body = $('#cz-body');
   body.replaceChildren();
-  ({ bj: bjTab, roulette: rouletteTab, slot: slotTab, dice: diceTab, coin: coinTab, duel: duelTab, rank: rankTab }[CZ.tab])(body);
+  setWatch();
+  ({ bj: bjTab, table: tableTab, roulette: rouletteTab, slot: slotTab, dice: diceTab, coin: coinTab, duel: duelTab, rank: rankTab }[CZ.tab])(body);
 }
 
 // Bahis seçici: miktar + hızlı düğmeler
@@ -213,6 +219,152 @@ function bjTab(body) {
   body.appendChild(act);
   body.appendChild(el('p', 'hint', '21\'e en yakın olan kazanır, 21\'i geçen yanar. Kasa 17\'ye kadar kart çeker. Blackjack (ilk iki kartta 21) 2,5 katı öder.'));
 }
+
+/* ---------------- 👥 Ortak Blackjack masası ---------------- */
+// Herkes aynı masada, aynı kasaya karşı; masaya bakan herkes kartları ve sırayı canlı görür
+CZ.table = null;
+CZ.watching = false;
+CZ.tSeen = {}; // daha önce gösterilen kart sayıları (sadece yeni kartlar dağıtılarak gelsin)
+CZ.tMode = '';
+const tableOpen = () => !$('#casino').classList.contains('hidden') && CZ.tab === 'table';
+function setWatch() {
+  const want = tableOpen();
+  if (want === CZ.watching || !S.socket) return;
+  CZ.watching = want;
+  S.socket.emit('bjt-watch', want, (st) => { if (want && st) onTable(st); });
+}
+const mySeat = () => CZ.table?.seats.find((s) => s.name === S.myName);
+const serverNow = () => Date.now() + (S.serverOffset || 0);
+function onTable(st) {
+  const prev = CZ.table;
+  CZ.table = st;
+  const me = st.seats.find((s) => s.name === S.myName);
+  // Sıra bana geldi: kısa ses
+  if (st.turn === S.myName && prev?.turn !== S.myName) beep(760, 0.12);
+  if (tableOpen()) drawTable();
+  // El bitti: benim sonucum (para yağmuru vs.)
+  if (st.phase === 'result' && prev?.phase !== 'result' && me?.result && tableOpen()) {
+    const [text] = BJ_TEXT[me.result] || ['Bitti'];
+    showResult($('#bjt-res'), me.payout - me.bet, text);
+  }
+}
+function tableTab(body) {
+  body.append(el('div', 'bjt-area'), Object.assign(el('div', 'cz-result'), { id: 'bjt-res' }), el('div', 'bjt-controls'));
+  body.appendChild(el('p', 'hint', 'Masaya en fazla 5 kişi oturur. İlk bahis konunca 15 sn içinde herkes bahsini koyar, sonra kartlar dağıtılır. Sırası gelen 20 sn içinde oynamazsa otomatik "Dur" sayılır. Kurallar normal Blackjack ile aynı.'));
+  CZ.tMode = '';
+  CZ.tSeen = {};
+  drawTable();
+}
+function drawTable() {
+  const area = $('#cz-body .bjt-area');
+  if (!area) return;
+  const t = CZ.table;
+  if (!t) { area.replaceChildren(el('div', 'hint', 'Masa yükleniyor…')); return; }
+  const seen = CZ.tSeen;
+  const cardsEl = (key, cards) => {
+    const box = el('div', 'bjt-cards');
+    const old = seen[key] || 0;
+    cards.forEach((c, i) => {
+      const e = cardEl(c);
+      if (i < old) e.classList.add('still');
+      else e.style.animationDelay = (i - old) * 120 + 'ms';
+      box.appendChild(e);
+    });
+    seen[key] = cards.filter(Boolean).length === cards.length ? cards.length : cards.length - 1; // kapalı kart açılınca o da dönsün
+    return box;
+  };
+  if (t.phase === 'waiting') CZ.tSeen = {};
+  // Kasa
+  const dealer = el('div', 'bjt-dealer');
+  dealer.appendChild(el('div', 'bj-label', '🎩 Kasa' + (t.dTotal != null ? ` — ${t.dTotal}` : '')));
+  dealer.appendChild(t.dealer.length ? cardsEl('dealer', t.dealer) : el('div', 'bjt-empty', 'Kartlar bahislerden sonra dağıtılır'));
+  // Durum satırı (geri sayımlı)
+  const status = el('div', 'bjt-status');
+  const left = el('b', 'bjt-timer');
+  if (t.deadline) left.dataset.until = t.deadline;
+  const turnName = t.turn === S.myName ? 'Sıra sende!' : t.turn ? `Sıra: ${t.turn}` : '';
+  const phaseText = {
+    waiting: t.seats.some((s) => s.bet) ? '💰 Bahisler toplanıyor…' : t.seats.length ? '💰 İlk bahsi bekliyor' : '🪑 Masa boş — ilk oturan sen ol',
+    playing: '🃏 ' + turnName,
+    dealer: '🎩 Kasa kartlarını açıyor…',
+    result: '🏁 El bitti — yeni el birazdan',
+  }[t.phase];
+  status.append(el('span', null, phaseText), left);
+  // Koltuklar
+  const seats = el('div', 'bjt-seats');
+  for (let i = 0; i < t.max; i++) {
+    const s = t.seats[i];
+    if (!s) { seats.appendChild(el('div', 'bjt-seat empty', '🪑 Boş koltuk')); continue; }
+    const mine = s.name === S.myName;
+    const seat = el('div', 'bjt-seat' + (mine ? ' me' : '') + (t.turn === s.name ? ' turn' : '') + (s.away ? ' away' : ''));
+    const head = el('div', 'bjt-name', (mine ? '⭐ ' : '') + s.name + (s.away ? ' (kalktı)' : ''));
+    seat.appendChild(head);
+    if (s.cards.length) seat.appendChild(cardsEl('s:' + s.name, s.cards));
+    else seat.appendChild(el('div', 'bjt-empty', s.bet ? '✅ Bahis hazır' : t.phase === 'waiting' ? '⏳ Bahis bekleniyor' : '👀 Sonraki eli bekliyor'));
+    const info = el('div', 'bjt-info');
+    if (s.bet) info.appendChild(el('span', 'bjt-chip', `💰 ${fmt(s.bet)} ₺`));
+    if (s.total != null) info.appendChild(el('span', 'bjt-total', String(s.total)));
+    const tag = s.result
+      ? { win: '🏆 Kazandı', blackjack: '🃏 Blackjack!', push: '🤝 Berabere', lose: '😢 Kaybetti', bust: '💥 Yandı' }[s.result]
+      : { bj: '🃏 Blackjack!', bust: '💥 Yandı', stand: '✋ Durdu' }[s.status];
+    if (tag) info.appendChild(el('span', 'bjt-tag ' + (s.result || s.status), tag + (s.result ? ` ${s.payout - s.bet > 0 ? '+' : s.payout - s.bet < 0 ? '−' : ''}${s.payout !== s.bet ? fmt(Math.abs(s.payout - s.bet)) + ' ₺' : ''}` : '')));
+    seat.appendChild(info);
+    seats.appendChild(seat);
+  }
+  const felt = el('div', 'bj-table bjt-felt');
+  felt.append(dealer, status, seats);
+  area.replaceChildren(felt);
+  if (t.phase === 'waiting') $('#bjt-res') && ($('#bjt-res').className = 'cz-result', $('#bjt-res').textContent = '');
+  tickTimers();
+  drawControls();
+}
+// Kontroller sadece durum değişince yeniden çizilir (bahis kutusuna yazarken odak kaybolmasın)
+function drawControls() {
+  const box = $('#cz-body .bjt-controls');
+  if (!box) return;
+  const t = CZ.table;
+  const me = mySeat();
+  const myTurn = t.phase === 'playing' && t.turn === S.myName;
+  const mode = [!!me, t.phase, me?.bet || 0, myTurn, me?.cards.length || 0, t.seats.length >= t.max].join('|');
+  if (mode === CZ.tMode) return;
+  CZ.tMode = mode;
+  box.replaceChildren();
+  const send = async (action, extra = {}) => {
+    const r = await czEmit('bjt', { action, ...extra });
+    if (r.error) toast(r.error);
+  };
+  const act = el('div', 'cz-actions');
+  if (!me) {
+    const full = t.seats.length >= t.max;
+    const b = button(full ? '🪑 Masa dolu' : '🪑 Masaya otur', () => send('sit'), 'btn-primary');
+    b.disabled = full;
+    act.appendChild(b);
+    act.appendChild(el('span', 'hint', 'Oturmadan da izleyebilirsin.'));
+  } else {
+    if (t.phase === 'waiting' && !me.bet) {
+      box.appendChild(betEl());
+      act.appendChild(button('💰 Bahsi koy', () => send('bet', { bet: CZ.bet }), 'btn-primary'));
+    } else if (t.phase === 'waiting') {
+      act.appendChild(el('span', 'hint', `Bahsin masada (${fmt(me.bet)} ₺). Diğerleri bekleniyor…`));
+    }
+    if (myTurn) {
+      act.appendChild(button('➕ Kart çek', () => send('hit'), 'btn-primary'));
+      act.appendChild(button('✋ Dur', () => send('stand'), 'btn-primary'));
+      if (me.cards.length === 2) act.appendChild(button(`2× İkiye katla (${fmt(me.bet)} ₺ daha)`, () => send('double'), 'btn-ghost'));
+    }
+    act.appendChild(button('🚪 Masadan kalk', () => send('leave'), 'btn-ghost'));
+  }
+  box.appendChild(act);
+}
+// Geri sayımlar (bahis süresi, sıra süresi)
+function tickTimers() {
+  document.querySelectorAll('.bjt-timer[data-until]').forEach((e) => {
+    const s = Math.max(0, Math.ceil((Number(e.dataset.until) - serverNow()) / 1000));
+    e.textContent = `⏱ ${s} sn`;
+    e.classList.toggle('low', s <= 5);
+  });
+}
+setInterval(() => { if (tableOpen()) tickTimers(); }, 250);
 
 /* ---------------- Rulet ---------------- */
 const RL_RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);

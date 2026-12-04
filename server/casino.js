@@ -142,6 +142,188 @@ module.exports = function setupCasino({ io, wallet }) {
     return { error: 'Geçersiz hamle.' };
   }
 
+  /* ---------------- 🃏 Ortak Blackjack masası ---------------- */
+  // Tek bir masa: en fazla 5 kişi oturur, herkes aynı kasaya karşı oynar, masaya bakan herkes canlı görür.
+  // Akış: bahisler (ilk bahisten sonra 15 sn) → herkese kart → sırayla oynanır (kişi başı 20 sn) → kasa açar → sonuç (6 sn)
+  const T_MAX = 5;
+  const BET_MS = 15000;
+  const TURN_MS = 20000;
+  const RESULT_MS = 6000;
+  const DEALER_STEP = 800;
+  const T = { phase: 'waiting', seats: [], dealer: [], turn: -1, deadline: 0, timer: null };
+  const seatOf = (name) => T.seats.find((s) => s.name === name);
+  const inRound = (s) => s.bet > 0 && s.cards.length > 0;
+
+  function tPublic() {
+    const hide = T.phase === 'playing';
+    return {
+      phase: T.phase,
+      max: T_MAX,
+      seats: T.seats.map((s) => ({
+        name: s.name, bet: s.bet, cards: s.cards, total: s.cards.length ? total(s.cards) : null,
+        status: s.status, result: s.result, payout: s.payout, away: s.away,
+      })),
+      dealer: hide ? [T.dealer[0], null] : T.dealer,
+      dTotal: T.dealer.length ? (hide ? total([T.dealer[0]]) : total(T.dealer)) : null,
+      turn: T.turn >= 0 ? T.seats[T.turn]?.name || null : null,
+      deadline: T.deadline,
+    };
+  }
+  const tSend = () => io.to('bjt').emit('bjt', tPublic());
+  function tTimer(ms, fn) {
+    clearTimeout(T.timer);
+    T.deadline = ms ? Date.now() + ms : 0;
+    T.timer = ms ? setTimeout(fn, ms) : null;
+  }
+
+  function tDeal() {
+    const players = T.seats.filter((s) => s.bet > 0);
+    if (!players.length) { T.phase = 'waiting'; tTimer(0); return tSend(); }
+    T.phase = 'playing';
+    T.dealer = [card(), card()];
+    for (const s of players) {
+      s.cards = [card(), card()];
+      s.status = isBJ(s.cards) ? 'bj' : 'play';
+    }
+    // Kasa blackjack yaptıysa el hemen biter
+    if (isBJ(T.dealer)) return tSettle();
+    tNext(-1);
+  }
+  // Sıradaki oyuncuya geç; kimse kalmadıysa kasa oynar
+  function tNext(from) {
+    for (let i = from + 1; i < T.seats.length; i++) {
+      const s = T.seats[i];
+      if (!inRound(s) || s.status !== 'play') continue;
+      T.turn = i;
+      if (s.away) { s.status = 'stand'; continue; } // masadan kalkan otomatik durur
+      tTimer(TURN_MS, () => tAct(s.name, 'stand'));
+      return tSend();
+    }
+    tDealer();
+  }
+  function tDealer() {
+    T.phase = 'dealer';
+    T.turn = -1;
+    tTimer(0);
+    tSend();
+    const alive = T.seats.some((s) => inRound(s) && s.status === 'stand');
+    const step = () => {
+      if (alive && total(T.dealer) < 17) {
+        T.dealer.push(card());
+        tSend();
+        T.timer = setTimeout(step, DEALER_STEP);
+      } else tSettle();
+    };
+    T.timer = setTimeout(step, DEALER_STEP);
+  }
+  function tSettle() {
+    T.phase = 'result';
+    T.turn = -1;
+    const d = total(T.dealer);
+    const dealerBJ = isBJ(T.dealer);
+    for (const s of T.seats) {
+      if (!inRound(s)) continue;
+      const p = total(s.cards);
+      let result, payout;
+      if (s.status === 'bj') [result, payout] = dealerBJ ? ['push', s.bet] : ['blackjack', Math.floor(s.bet * 2.5)];
+      else if (dealerBJ) [result, payout] = ['lose', 0];
+      else if (s.status === 'bust') [result, payout] = ['bust', 0];
+      else if (d > 21 || p > d) [result, payout] = ['win', s.bet * 2];
+      else if (p === d) [result, payout] = ['push', s.bet];
+      else [result, payout] = ['lose', 0];
+      s.result = result;
+      s.payout = payout;
+      wallet.settle(s.name, s.bet, payout);
+      bigWin(s.name, 'Blackjack masası', payout - s.bet);
+    }
+    tTimer(RESULT_MS, tReset);
+    tSend();
+  }
+  function tReset() {
+    T.seats = T.seats.filter((s) => !s.away);
+    for (const s of T.seats) Object.assign(s, { bet: 0, cards: [], status: 'wait', result: null, payout: 0 });
+    T.dealer = [];
+    T.phase = 'waiting';
+    T.turn = -1;
+    tTimer(0);
+    tSend();
+  }
+
+  function tAct(name, action, bet) {
+    const s = seatOf(name);
+    if (action === 'bet') {
+      if (!s) return { error: 'Önce masaya otur.' };
+      if (T.phase !== 'waiting') return { error: 'El devam ediyor, bir sonrakini bekle.' };
+      if (s.bet) return { error: 'Bahsini zaten koydun.' };
+      bet = Math.floor(Number(bet));
+      const err = wallet.take(name, bet);
+      if (err) return { error: err };
+      s.bet = bet;
+      s.status = 'bet';
+      // Oturan herkes bahis koyduysa hemen dağıt, yoksa ilk bahisten 15 sn sonra
+      if (T.seats.every((x) => x.bet > 0 || x.away)) { tTimer(0); tDeal(); }
+      else {
+        if (!T.deadline) tTimer(BET_MS, tDeal);
+        tSend();
+      }
+      return { ok: true };
+    }
+    if (T.phase !== 'playing' || !s || T.seats[T.turn] !== s) return { error: 'Sıra sende değil.' };
+    if (action === 'hit') {
+      s.cards.push(card());
+      const t = total(s.cards);
+      if (t > 21) s.status = 'bust';
+      else if (t === 21) s.status = 'stand';
+    } else if (action === 'stand') {
+      s.status = 'stand';
+    } else if (action === 'double') {
+      if (s.cards.length !== 2) return { error: 'Sadece ilk iki kartta ikiye katlayabilirsin.' };
+      const err = wallet.take(name, s.bet);
+      if (err) return { error: err };
+      s.bet *= 2;
+      s.cards.push(card());
+      s.status = total(s.cards) > 21 ? 'bust' : 'stand';
+    } else return { error: 'Geçersiz hamle.' };
+    if (s.status === 'play') { tTimer(TURN_MS, () => tAct(name, 'stand')); tSend(); }
+    else tNext(T.turn);
+    return { ok: true };
+  }
+  function tSit(name, socket) {
+    let s = seatOf(name);
+    if (s) {
+      s.sid = socket.id;
+      s.away = false;
+    } else {
+      if (T.seats.length >= T_MAX) return { error: `Masa dolu (en fazla ${T_MAX} kişi). Boşalınca otur.` };
+      s = { name, sid: socket.id, bet: 0, cards: [], status: 'wait', result: null, payout: 0, away: false };
+      T.seats.push(s);
+    }
+    socket.data.bjtName = name;
+    socket.join('bjt');
+    tSend();
+    return { ok: true };
+  }
+  function tStand(name) {
+    const i = T.seats.findIndex((s) => s.name === name);
+    if (i < 0) return { ok: true };
+    const s = T.seats[i];
+    if (T.phase !== 'waiting') {
+      // El sürerken kalkan: eli otomatik "dur" sayılır, el bitince koltuk boşalır (sıra karışmasın diye hemen silinmez)
+      s.away = true;
+      if (T.phase === 'playing' && T.turn === i && s.status === 'play') tAct(name, 'stand');
+      else tSend();
+      return { ok: true };
+    }
+    if (s.bet && T.phase === 'waiting') wallet.give(name, s.bet); // dağıtılmamış bahis iade
+    T.seats.splice(i, 1);
+    if (T.phase === 'waiting') {
+      if (!T.seats.some((x) => x.bet > 0)) tTimer(0);
+      else if (T.seats.every((x) => x.bet > 0 || x.away)) { tTimer(0); return tDeal(), { ok: true }; }
+    }
+    tSend();
+    return { ok: true };
+  }
+
   // Tek seferlik oyunlar: bahsi al, sonucu çek, kazancı öde
   function instant(name, { game, bet, pick, n } = {}) {
     bet = Math.floor(Number(bet));
@@ -204,6 +386,24 @@ module.exports = function setupCasino({ io, wallet }) {
       socket.on('bj', (data, ack) => {
         const u = me();
         if (u) reply(ack, blackjack(u.name, data));
+      });
+      // Ortak masa: izlemeye başla/bırak, otur/kalk, bahis ve hamleler
+      socket.on('bjt-watch', (on, ack) => {
+        if (on) socket.join('bjt');
+        else if (!seatOf(socket.data.bjtName || '')) socket.leave('bjt');
+        reply(ack, tPublic());
+      });
+      socket.on('bjt', ({ action, bet } = {}, ack) => {
+        const u = me();
+        if (!u) return;
+        if (action === 'sit') return reply(ack, tSit(u.name, socket));
+        if (action === 'leave') return reply(ack, tStand(u.name));
+        reply(ack, tAct(u.name, action, bet));
+      });
+      socket.on('disconnect', () => {
+        const name = socket.data.bjtName;
+        const s = name && seatOf(name);
+        if (s && s.sid === socket.id) tStand(name); // yeniden bağlanıp başka soketten oturduysa dokunma
       });
     },
   };
