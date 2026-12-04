@@ -311,6 +311,12 @@ function onInit(d) {
 }
 
 function onUsers(list) {
+  // "Konuşuyor" sinyali sadece aynı ses odasındakilerden gelir: odamda olmayanların ışığını söndür
+  // (biri odadan çıkınca ya da ben başka odaya geçince eski ışık yanık kalmasın)
+  for (const id of [...S.speaking]) {
+    const u = list.find((x) => x.id === id);
+    if (id !== S.me && (!u || !S.myVoice || u.voice !== S.myVoice)) S.speaking.delete(id);
+  }
   // Ses kanalıma giren/çıkan için bildirim sesi
   if (S.myVoice) {
     const before = new Set(S.users.filter((u) => u.voice === S.myVoice && u.id !== S.me).map((u) => u.id));

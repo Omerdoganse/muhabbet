@@ -515,8 +515,10 @@ io.on('connection', (socket) => {
     broadcastUsers();
   });
 
+  // "Konuşuyor" ışığı: sinyal sadece aynı ses odasındakilere gider (herkese gitseydi en büyük yük buydu)
   socket.on('speaking', (speaking) => {
-    if (users.has(socket.id)) socket.broadcast.emit('speaking', { id: socket.id, speaking: !!speaking });
+    const u = me();
+    if (u && u.voice) socket.to('v:' + u.voice).emit('speaking', { id: socket.id, speaking: !!speaking });
   });
 
   socket.on('sharing', (on) => {
