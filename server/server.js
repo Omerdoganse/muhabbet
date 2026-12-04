@@ -226,7 +226,25 @@ setInterval(saveHistory, 15000);
 require('./shutdown')(saveHistory);
 
 // Admin yetkileri (admin.js)
-const adminApi = require('./admin')({ io, users, history, wallet, file: path.join(DATA_DIR, 'admin.json'), stats, broadcastUsers: () => broadcastUsers(), cleanText: (t, m) => cleanText(t, m), pushMessage, newMessage });
+// Admin "her şeyi sil": tüm kanal mesajları (+ yüklenen resimler), giriş kayıtları, para tablosu
+async function wipeData({ messages, logins, money }) {
+  if (messages) {
+    for (const c of Object.keys(history)) {
+      history[c] = [];
+      io.emit('channel-clear', c);
+    }
+    for (const f of fs.readdirSync(UPLOAD_DIR)) fs.rmSync(path.join(UPLOAD_DIR, f), { force: true, recursive: true });
+    await saveHistory();
+  }
+  if (logins) await stats.wipe();
+  if (money) {
+    await wallet.wipe();
+    io.emit('wallet', { balance: wallet.START });
+    io.emit('leaderboard', wallet.top());
+    io.emit('money-table', moneyTable());
+  }
+}
+const adminApi = require('./admin')({ io, users, history, wallet, file: path.join(DATA_DIR, 'admin.json'), stats, broadcastUsers: () => broadcastUsers(), cleanText: (t, m) => cleanText(t, m), pushMessage, newMessage, wipeData });
 
 // Mini oyunlar (games.js)
 const gamesApi = require('./games')({ io, history, pushMessage, newMessage, isText: (id) => isText(id), cleanText, wallet });

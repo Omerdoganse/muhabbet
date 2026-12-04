@@ -385,6 +385,7 @@ function apManage(body) {
   danger.appendChild(button('💸 Herkesin parasını sıfırla', async () => {
     if (await confirmBox('Herkesin parası başlangıç miktarına dönsün mü? Sıralama da sıfırlanır.')) apDo({ action: 'reset-all' }, 'Herkesin parası sıfırlandı');
   }, 'chip danger'));
+  danger.appendChild(button('🗑️ Kayıtları kalıcı sil…', wipeDialog, 'chip danger', 'Mesajları, giriş kayıtlarını, isim kilitlerini, para tablosunu sil'));
 
   body.append(
     el('div', 'adm-title', '📢 Duyuru'), annRow,
@@ -402,6 +403,40 @@ $('#admin-btn').onclick = () => openAdminPanel();
 $('#ap-close').onclick = closeAdminPanel;
 $('#ap-refresh').onclick = () => refreshAdminPanel();
 $('#admin-panel').addEventListener('mousedown', (e) => { if (e.target.id === 'admin-panel') closeAdminPanel(); });
+
+// Kalıcı silme: ne silineceğini seç, sonra bir kez daha onayla
+function wipeDialog() {
+  const parts = [
+    ['messages', '💬 Tüm kanal mesajları ve gönderilen resimler'],
+    ['logins', '📋 Giriş kayıtları (kim ne zaman girdi, IP\'ler, cihazlar, günlük süreler)'],
+    ['owners', '🔒 İsim kilitleri (isimler tekrar ilk girene ait olur)'],
+    ['money', '💰 Para tablosu (herkes 1000 ₺ ile yeniden başlar)'],
+  ];
+  const boxes = {};
+  const list = parts.map(([k, text]) => {
+    const row = el('div', 'wipe-opt');
+    row.style.cssText = 'display:flex;gap:10px;align-items:center;margin:8px 0;cursor:pointer;text-align:left';
+    boxes[k] = Object.assign(document.createElement('input'), { type: 'checkbox', checked: true });
+    boxes[k].style.cssText = 'margin:0;flex:none;width:18px;height:18px';
+    const t = el('span', null, text);
+    t.onclick = () => { boxes[k].checked = !boxes[k].checked; };
+    row.append(boxes[k], t);
+    return row;
+  });
+  openDialog('🗑️ Kayıtları kalıcı sil', [
+    el('p', 'hint', 'Seçtiklerin sunucudan tamamen silinir, geri getirilemez. Özel mesajlar sunucuda tutulmadığı için bunlar herkesin kendi bilgisayarında kalır.'),
+    ...list,
+  ], [
+    { label: 'Vazgeç', onClick: () => closeDialog() },
+    { label: 'Sil', primary: true, onClick: async () => {
+      const sel = Object.fromEntries(Object.entries(boxes).map(([k, b]) => [k, b.checked]));
+      closeDialog();
+      if (!Object.values(sel).some(Boolean)) return toast('Hiçbir şey seçilmedi.');
+      const names = parts.filter(([k]) => sel[k]).map(([, t]) => t.split(' (')[0]).join(', ');
+      if (await confirmBox(`Şunlar kalıcı olarak silinecek: ${names}. Geri dönüşü yok. Emin misin?`)) apDo({ action: 'wipe', parts: sel }, 'Seçilen kayıtlar silindi');
+    } },
+  ]);
+}
 
 // Basit evet/hayır sorusu (admin paneli açıkken üstüne açılır, sonra panel tazelenir)
 function confirmBox(text) {

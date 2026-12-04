@@ -123,5 +123,10 @@ module.exports = function createWallet({ file, onChange }) {
     if (gone.length) save();
     return gone;
   }
-  return { ready, remote: store.remote, get: (n) => pub(get(n)), take, settle, give, daily, top, all, set, resetAll, purge, START, DAILY };
+  // Admin: herkesin kaydını tamamen sil (herkes yeniden başlangıç parasıyla başlar)
+  async function wipe() {
+    for (const k of Object.keys(data)) delete data[k];
+    await saveNow();
+  }
+  return { ready, remote: store.remote, get: (n) => pub(get(n)), take, settle, give, daily, top, all, set, resetAll, purge, wipe, START, DAILY };
 };

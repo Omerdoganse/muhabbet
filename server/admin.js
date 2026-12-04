@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const createStore = require('./store');
 const { setCustom } = require('./profanity');
 
-module.exports = function setupAdmin({ io, users, history, wallet, file, stats, broadcastUsers, cleanText, pushMessage, newMessage }) {
+module.exports = function setupAdmin({ io, users, history, wallet, file, stats, broadcastUsers, cleanText, pushMessage, newMessage, wipeData }) {
   const store = createStore(file);
   let data = { salt: null, hash: null, tokens: [], banned: [] };
   const ready = store.load().then((d) => {
@@ -141,6 +141,16 @@ module.exports = function setupAdmin({ io, users, history, wallet, file, stats, 
         save();
         return { ok: true };
       }
+      // Her şeyi sil: seçilen kısımlar (mesajlar, giriş kayıtları, isim kilitleri, para tablosu)
+      case 'wipe': {
+        const p = d.parts || {};
+        if (!p.messages && !p.logins && !p.owners && !p.money) return { error: 'Silinecek bir şey seçilmedi.' };
+        if (p.owners) {
+          data.owners = {};
+          save();
+        }
+        return wipeData({ messages: !!p.messages, logins: !!p.logins, money: !!p.money }).then(() => ({ ok: true }), (e) => ({ error: 'Silinemedi: ' + e.message }));
+      }
       case 'info':
         return { ok: true, players: wallet.all(), banned: data.banned, online: [...users.values()].map((x) => x.name), repent: repentText(), repentDefault: REPENT_DEFAULT, words: data.words || [] };
       default:
@@ -192,7 +202,7 @@ module.exports = function setupAdmin({ io, users, history, wallet, file, stats, 
       socket.on('admin', (d, ack) => {
         const u = me();
         if (!u || !u.admin) return reply(ack, { error: 'Bunun için admin olmalısın.' });
-        reply(ack, action(u, d || {}, socket));
+        Promise.resolve(action(u, d || {}, socket)).then((r) => reply(ack, r));
       });
     },
   };

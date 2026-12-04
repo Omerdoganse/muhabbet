@@ -103,5 +103,13 @@ module.exports = function setupStats({ file, users }) {
     return { now, today: dayKey(now), active, days, sessions: data.sessions.slice(-200).reverse(), ips, devices };
   }
 
-  return { ready, join, leave, message, report };
+  // Admin: tüm giriş kayıtlarını, IP'leri, cihazları ve günlük süreleri sil
+  async function wipe() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    data = { days: {}, sessions: [], ips: {}, devices: {} };
+    await store.save(data);
+  }
+
+  return { ready, join, leave, message, report, wipe };
 };
