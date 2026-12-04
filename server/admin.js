@@ -49,6 +49,58 @@ module.exports = function setupAdmin({ io, users, history, wallet, file, stats, 
     return true;
   }
 
+  // Giriş kontrolü:
+  // - Giriş şifresi (data.joinPass): bilinmeyen bir bilgisayar ilk girişte şifreyi bilmeli
+  // - Admin onayı (data.approval): bilinmeyen bilgisayar, admin onaylayana kadar giremez
+  // Bir kez giren bilgisayar "bilinen" (data.approved) olur; şifre değişse de tekrar sorulmaz.
+  // Reddedilen bilgisayar (data.rejected) isim değiştirse de giremez.
+  const known = () => (data.approved ||= {});
+  function approve(device, name) {
+    if (!device || device === '?') return;
+    known()[device] ||= { name, since: Date.now() };
+    if (data.pending?.[device]) delete data.pending[device];
+  }
+  // Özellik ilk açıldığında şimdiye kadar giren herkesin bilgisayarı bilinen sayılır
+  function approveEveryoneKnown() {
+    for (const o of Object.values(data.owners || {})) approve(o.device, o.name);
+    for (const d of stats.report().devices || []) approve(d.device, d.names?.[0] || '?');
+    for (const u of users.values()) approve(u.device, u.name);
+  }
+  function gate({ name, device, ip, pass, token }) {
+    const isAdminDevice = typeof token === 'string' && data.tokens.includes(token);
+    if (device !== '?' && (data.rejected || []).includes(device) && !isAdminDevice) {
+      return { kind: 'kicked', msg: 'Bu bilgisayarın girişi admin tarafından engellendi.' };
+    }
+    const isKnown = device !== '?' && !!known()[device];
+    if (isAdminDevice || isKnown) {
+      approve(device, name);
+      return null;
+    }
+    if (data.joinPass && String(pass || '') !== data.joinPass) {
+      return { kind: 'need-pass', msg: pass ? 'Giriş şifresi yanlış.' : 'Bu sunucuya girmek için giriş şifresi gerekiyor.' };
+    }
+    if (data.approval) {
+      if (device === '?') return { kind: 'kicked', msg: 'Uygulamanı güncellemen gerekiyor.' };
+      const isNew = !data.pending?.[device];
+      (data.pending ||= {})[device] = { name, ip, ts: Date.now() };
+      save();
+      // Çevrimiçi adminlere haber ver
+      if (isNew) for (const u of users.values()) if (u.admin) io.to(u.id).emit('admin-pending', name);
+      return { kind: 'pending', msg: 'Admin onayı bekleniyor. Onaylanınca otomatik gireceksin, bu ekranı açık bırak.' };
+    }
+    approve(device, name);
+    save();
+    return null;
+  }
+  // Onayı kaldırılan / engellenen bilgisayar şu an içerdeyse çıkar
+  function kickDevice(device, reason) {
+    for (const u of [...users.values()]) {
+      if (u.device !== device) continue;
+      io.to(u.id).emit('kicked', reason);
+      io.sockets.sockets.get(u.id)?.disconnect(true);
+    }
+  }
+
   function makeAdmin(u, socket) {
     u.admin = true;
     broadcastUsers();
@@ -151,8 +203,54 @@ module.exports = function setupAdmin({ io, users, history, wallet, file, stats, 
         }
         return wipeData({ messages: !!p.messages, logins: !!p.logins, money: !!p.money }).then(() => ({ ok: true }), (e) => ({ error: 'Silinemedi: ' + e.message }));
       }
+      // Giriş kontrolü ayarları: giriş şifresi ve admin onayı
+      case 'gate-set': {
+        if ('pass' in d) {
+          const p = String(d.pass || '').trim().slice(0, 40);
+          if (p && p.length < 3) return { error: 'Şifre en az 3 karakter olmalı.' };
+          if (p && !data.joinPass) approveEveryoneKnown();
+          data.joinPass = p || null;
+        }
+        if ('approval' in d) {
+          if (d.approval && !data.approval) approveEveryoneKnown();
+          data.approval = !!d.approval;
+        }
+        save();
+        return { ok: true };
+      }
+      case 'approve':
+      case 'reject':
+      case 'unapprove':
+      case 'unreject': {
+        const dev = String(d.device || '');
+        if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(dev)) return { error: 'Geçersiz cihaz.' };
+        const who = data.pending?.[dev]?.name || data.approved?.[dev]?.name || dev;
+        if (d.action === 'approve') {
+          approve(dev, who);
+          data.rejected = (data.rejected || []).filter((x) => x !== dev);
+        } else if (d.action === 'reject') {
+          if (users.get(socket.id)?.device === dev) return { error: 'Kendi bilgisayarını engelleyemezsin 🙂' };
+          if (data.pending?.[dev]) delete data.pending[dev];
+          if (data.approved?.[dev]) delete data.approved[dev];
+          if (!(data.rejected ||= []).includes(dev)) data.rejected.push(dev);
+          kickDevice(dev, 'Bu bilgisayarın girişi admin tarafından engellendi.');
+        } else if (d.action === 'unapprove') {
+          if (users.get(socket.id)?.device === dev) return { error: 'Kendi bilgisayarının onayını kaldıramazsın 🙂' };
+          if (data.approved?.[dev]) delete data.approved[dev];
+          if (data.approval || data.joinPass) kickDevice(dev, 'Admin bu bilgisayarın onayını kaldırdı.');
+        } else {
+          data.rejected = (data.rejected || []).filter((x) => x !== dev);
+        }
+        save();
+        return { ok: true };
+      }
       case 'info':
-        return { ok: true, players: wallet.all(), banned: data.banned, online: [...users.values()].map((x) => x.name), repent: repentText(), repentDefault: REPENT_DEFAULT, words: data.words || [] };
+        return { ok: true, gate: {
+          pass: data.joinPass || '', approval: !!data.approval,
+          pending: Object.entries(data.pending || {}).map(([device, v]) => ({ device, ...v })).sort((a, b) => b.ts - a.ts),
+          approved: Object.entries(data.approved || {}).map(([device, v]) => ({ device, ...v })).sort((a, b) => b.since - a.since),
+          rejected: (data.rejected || []).map((device) => ({ device, name: data.approved?.[device]?.name || '' })),
+        }, players: wallet.all(), banned: data.banned, online: [...users.values()].map((x) => x.name), repent: repentText(), repentDefault: REPENT_DEFAULT, words: data.words || [] };
       default:
         return { error: 'Bilinmeyen işlem.' };
     }
@@ -162,6 +260,7 @@ module.exports = function setupAdmin({ io, users, history, wallet, file, stats, 
     ready,
     isBanned,
     claimName,
+    gate,
     repentText,
     register(socket, me) {
       const reply = (ack, r) => typeof ack === 'function' && ack(r);

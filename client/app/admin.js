@@ -46,6 +46,12 @@ function adminAttach(socket) {
     toast(`📢 ${by}: ${text}`, 8000);
     beep(660, 0.12);
   });
+  // Onay bekleyen biri var (sadece adminlere gelir)
+  socket.on('admin-pending', (name) => {
+    toast('🚪 ' + name + ' girmek istiyor. Admin paneli > Giriş kontrolü kısmından onayla ya da engelle.', 8000);
+    beep(520, 0.12);
+    if (!$('#admin-panel').classList.contains('hidden')) refreshAdminPanel();
+  });
   socket.on('kicked', (reason) => {
     socket.io.opts.reconnection = false;
     leaveVoice();
@@ -133,6 +139,7 @@ const AP_TABS = [
   ['ips', '🌐 IP\'ler'],
   ['devices', '💻 Cihazlar'],
   ['money', '💰 Oyuncular'],
+  ['gate', '🚪 Giriş kontrolü'],
   ['manage', '⚙️ Yönetim'],
 ];
 const lowerTR = (n) => String(n).toLocaleLowerCase('tr');
@@ -184,7 +191,7 @@ function renderAdminPanel() {
   slideTabs(tabs);
   const body = $('#ap-body');
   body.replaceChildren();
-  ({ active: apActive, usage: apUsage, sessions: apSessions, ips: apIps, devices: apDevices, money: apMoney, manage: apManage }[AP.tab])(body);
+  ({ active: apActive, usage: apUsage, sessions: apSessions, ips: apIps, devices: apDevices, money: apMoney, gate: apGate, manage: apManage }[AP.tab])(body);
 }
 // İşlem yap, sonucu göster, paneli tazele
 async function apDo(data, okMsg) {
@@ -337,6 +344,66 @@ function apMoney(body) {
     list.appendChild(row);
   }
   body.append(el('div', 'adm-title', 'Miktar yaz, sonra ➕ ver / ➖ al / = ayarla'), list);
+}
+
+// 🚪 Giriş kontrolü: giriş şifresi, admin onayı, bekleyenler, onaylı ve engellenen bilgisayarlar
+function apGate(body) {
+  const g = AP.info?.gate || { pass: '', approval: false, pending: [], approved: [], rejected: [] };
+
+  // 🔑 Giriş şifresi
+  const pass = inputEl('Giriş şifresi (boş = şifresiz)', g.pass, 40);
+  const passRow = el('div', 'adm-line');
+  passRow.append(
+    pass,
+    button('💾 Kaydet', () => apDo({ action: 'gate-set', pass: pass.value }, pass.value.trim() ? 'Giriş şifresi kaydedildi' : 'Giriş şifresi kaldırıldı'), 'btn-primary small'),
+  );
+  if (g.pass) passRow.appendChild(button('✖ Kaldır', () => apDo({ action: 'gate-set', pass: '' }, 'Giriş şifresi kaldırıldı'), 'chip'));
+
+  // ✅ Admin onayı aç/kapat
+  const apprRow = el('div', 'adm-line');
+  apprRow.append(
+    el('span', null, g.approval ? '🟢 Açık: yeni bilgisayarlar senin onayını bekler.' : '⚪ Kapalı: yeni bilgisayarlar onaysız girer.'),
+    button(g.approval ? 'Kapat' : 'Aç', () => apDo({ action: 'gate-set', approval: !g.approval }, g.approval ? 'Admin onayı kapatıldı' : 'Admin onayı açıldı'), g.approval ? 'chip' : 'btn-primary small'),
+  );
+
+  const act = (action, device, msg) => () => apDo({ action, device }, msg);
+  const pending = apTable(['İsim', 'Cihaz', 'IP', 'Ne zaman', ''], g.pending.map((p) => {
+    const btns = el('div', 'chips');
+    btns.append(
+      button('✅ Onayla', act('approve', p.device, `${p.name} onaylandı, birkaç saniye içinde girecek`), 'chip'),
+      button('⛔ Engelle', async () => {
+        if (await confirmBox(`${p.name} (${p.device}) engellensin mi? Bu bilgisayar başka isimle de giremez.`)) act('reject', p.device, `${p.name} engellendi`)();
+      }, 'chip danger'),
+    );
+    return [p.name, p.device, p.ip || '—', fmtClock(p.ts), btns];
+  }));
+
+  const approved = apTable(['İsim', 'Cihaz', 'Onaylandı', ''], g.approved.map((p) => {
+    const btns = el('div', 'chips');
+    btns.append(
+      button('↩ Onayı kaldır', async () => {
+        if (await confirmBox(`${p.name} bilgisayarının onayı kaldırılsın mı? Tekrar girmek için yeniden şifre/onay gerekir.`)) act('unapprove', p.device, `${p.name} onayı kaldırıldı`)();
+      }, 'chip'),
+      button('⛔ Engelle', async () => {
+        if (await confirmBox(`${p.name} (${p.device}) engellensin mi? Şu an içerdeyse çıkarılır, başka isimle de giremez.`)) act('reject', p.device, `${p.name} engellendi`)();
+      }, 'chip danger'),
+    );
+    return [p.name, p.device, fmtClock(p.since), btns];
+  }));
+
+  const rejected = el('div', 'chips');
+  if (!g.rejected.length) rejected.appendChild(el('span', 'hint', 'Engellenen bilgisayar yok.'));
+  for (const r of g.rejected) rejected.appendChild(button(`${r.name ? r.name + ' · ' : ''}${r.device} ✖`, act('unreject', r.device, 'Engel kaldırıldı'), 'chip', 'Engeli kaldır'));
+
+  body.append(
+    el('div', 'adm-title', '🔑 Giriş şifresi'), passRow,
+    el('p', 'hint', 'Şifre koyarsan, daha önce hiç girmemiş bir bilgisayar girerken bu şifreyi yazmak zorunda. Şu anki arkadaşların zaten girdiği için onlara sorulmaz. Şifreyi değiştirmek de içerdekileri etkilemez.'),
+    el('div', 'adm-title', '✅ Admin onayı'), apprRow,
+    el('p', 'hint', 'Açıkken, ilk kez giren bilgisayar "onay bekleniyor" ekranında kalır; sen onaylayınca kendiliğinden girer. Daha önce girmiş bilgisayarlar etkilenmez.'),
+    el('div', 'adm-title', `⏳ Onay bekleyenler (${g.pending.length})`), pending,
+    el('div', 'adm-title', '⛔ Engellenen bilgisayarlar (tıkla: engeli kaldır)'), rejected,
+    el('div', 'adm-title', `💻 Girebilen bilgisayarlar (${g.approved.length})`), approved,
+  );
 }
 
 // ⚙️ Yönetim: duyuru, yasaklılar, kanal temizleme, para sıfırlama

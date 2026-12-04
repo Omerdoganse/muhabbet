@@ -393,20 +393,36 @@ $('#login-form').addEventListener('submit', async (e) => {
   const name = $('#name').value.trim();
   const server = $('#server').value.trim();
   if (!name || !server) return;
+  clearTimeout(pendingRetry);
   $('#login-btn').disabled = true;
   $('#login-error').textContent = '';
   try {
     await connect(name, server);
     localStorage.setItem('name', name);
     localStorage.setItem('server', server);
+    $('#join-pass-row').classList.add('hidden');
     desktop?.setServer?.(S.serverUrl);
     audioCtx();
   } catch (err) {
     $('#login-error').textContent = err.message;
+    // Giriş şifresi isteniyor: şifre kutusunu göster
+    if (err.kind === 'need-pass') {
+      $('#join-pass-row').classList.remove('hidden');
+      $('#join-pass').focus();
+    }
+    // Admin onayı bekleniyor: birkaç saniyede bir kendiliğinden tekrar dene
+    if (err.kind === 'pending') {
+      pendingRetry = setTimeout(() => {
+        if (!$('#login').classList.contains('hidden')) $('#login-form').requestSubmit();
+      }, 8000);
+    }
   } finally {
     $('#login-btn').disabled = false;
   }
 });
+let pendingRetry = null;
+// Kullanıcı ismini değiştirmeye başlarsa otomatik tekrar denemeyi durdur
+$('#name').addEventListener('input', () => clearTimeout(pendingRetry));
 
 async function connect(name, url) {
   url = url.replace(/\/+$/, '');
@@ -425,21 +441,43 @@ async function connect(name, url) {
     }, 60000); // uyuyan ücretsiz sunucunun uyanması için bekle
 
     socket.on('connect', () => {
-      socket.emit('hello', { name, device: deviceId() });
+      // Giriş şifresi (yazıldıysa) ve admin anahtarı (admin giriş kontrolüne takılmasın)
+      const typed = $('#join-pass').value.trim();
+      socket.emit('hello', {
+        name, device: deviceId(),
+        pass: typed || localStorage.getItem('joinPass') || undefined,
+        token: localStorage.getItem('adminToken') || undefined,
+      });
       $('#conn-dot').classList.remove('off');
     });
     // Yasaklıysa beklemeden giriş ekranında sebebi göster
     socket.on('kicked', (reason) => {
       if (first) { first = false; clearTimeout(timer); socket.close(); reject(new Error('⛔ ' + reason)); }
     });
+    // Giriş kontrolü: şifre gerekli / admin onayı bekleniyor
+    for (const [kind, icon] of [['need-pass', '🔑 '], ['pending', '⏳ ']]) {
+      socket.on(kind, (msg) => {
+        if (!first) return;
+        first = false;
+        clearTimeout(timer);
+        socket.close();
+        reject(Object.assign(new Error(icon + msg), { kind }));
+      });
+    }
     socket.on('init', (d) => {
-      if (first) { first = false; clearTimeout(timer); resolve(); }
+      if (first) {
+        first = false;
+        clearTimeout(timer);
+        const typed = $('#join-pass').value.trim();
+        if (typed) localStorage.setItem('joinPass', typed);
+        resolve();
+      }
       onInit(d);
     });
     socket.on('disconnect', () => {
       $('#conn-dot').classList.add('off');
       dropAllPeers();
-      if (!first) toast('Bağlantı koptu, yeniden bağlanılıyor…');
+      if (!first && $('#login').classList.contains('hidden')) toast('Bağlantı koptu, yeniden bağlanılıyor…'); // giriş ekranındayken (şifre/onay) gösterme
     });
     socket.on('users', onUsers);
     socket.on('money-table', onMoneyTable);

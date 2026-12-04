@@ -381,7 +381,7 @@ setInterval(() => {
 io.on('connection', (socket) => {
   const me = () => users.get(socket.id);
 
-  socket.on('hello', ({ name, device } = {}) => {
+  socket.on('hello', ({ name, device, pass, token } = {}) => {
     // Cihaz kimliği (uygulamanın bu bilgisayar için ürettiği kod); eski sürümlerde yoksa '?'
     device = typeof device === 'string' && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(device) ? device : '?';
     name = String(name || '').trim().slice(0, 24) || 'Anonim';
@@ -389,6 +389,13 @@ io.on('connection', (socket) => {
     if (renamed) name = sinnerName();
     if (adminApi.isBanned(name)) {
       socket.emit('kicked', 'Bu sunucudan yasaklandın.');
+      return socket.disconnect(true);
+    }
+    // Giriş kontrolü: giriş şifresi, admin onayı, engellenen bilgisayar (admin.js)
+    const ip0 = String(socket.handshake.headers['x-forwarded-for'] || socket.handshake.address || '?').split(',')[0].trim().replace(/^::ffff:/, '');
+    const stop = adminApi.gate({ name, device, ip: ip0, pass, token });
+    if (stop) {
+      socket.emit(stop.kind, stop.msg);
       return socket.disconnect(true);
     }
     // İsim başka bir bilgisayara aitse girişe izin verme
