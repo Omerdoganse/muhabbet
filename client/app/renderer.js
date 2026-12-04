@@ -3049,6 +3049,16 @@ const THEMES = [
   { id: 'edge', name: '◼️ Keskin Gece', colors: ['#07080b', '#181c25', '#00d4ff', '#ff2e88'] },
   { id: 'brutal', name: '⬜ Keskin Beyaz', colors: ['#f2efe6', '#ffe14d', '#ff4d00', '#111111'] },
   { id: 'terminal', name: '🟩 Terminal', colors: ['#000000', '#0a140a', '#39ff14', '#1d3d1a'] },
+  // Renk paletleri: baskın renk + ikincil renk + küçük ama güçlü bir vurgu
+  { id: 'pal-l-sky', name: '🩵 Gökyüzü', colors: ['#0593C6', '#FCFFFF', '#D83995'] },
+  { id: 'pal-d-coffee', name: '☕ Kahve', colors: ['#C48B67', '#693822', '#FE4D03'] },
+  { id: 'pal-d-midnight', name: '🌌 Gece Yarısı', colors: ['#010511', '#0046DE', '#FEB192'] },
+  { id: 'pal-d-navy', name: '⚓ Lacivert', colors: ['#03203D', '#639CC5', '#EB2F33'] },
+  { id: 'pal-l-sand', name: '🍉 Karpuz', colors: ['#F0E5DB', '#474329', '#FC75B4'] },
+  { id: 'pal-l-flamingo', name: '🦩 Flamingo', colors: ['#FAC7E1', '#A5467C', '#004AFD'] },
+  { id: 'pal-d-forest', name: '🌲 Orman', colors: ['#012B1D', '#01B36C', '#FEB192'] },
+  { id: 'pal-d-cherry', name: '🍒 Kiraz', colors: ['#6D0317', '#E52150', '#F4EB06'] },
+  { id: 'pal-d-galaxy', name: '🪐 Galaksi', colors: ['#04183B', '#2C92E5', '#ED1F9E'] },
 ];
 function applyTheme(id) {
   if (!THEMES.some((t) => t.id === id)) id = 'fun';
@@ -3073,10 +3083,11 @@ applyGlass(localStorage.getItem('glass') ?? 70);
 $('#glass-level').oninput = (e) => applyGlass(e.target.value);
 $('#glass-row').classList.toggle('hidden', (localStorage.getItem('theme') || 'glass') !== 'glass');
 function renderThemePicker() {
-  const box = $('#theme-picker');
   const cur = localStorage.getItem('theme') || 'glass'; // ilk açan herkes cam temasıyla karşılaşır
-  box.replaceChildren();
+  $('#theme-picker').replaceChildren();
+  $('#pal-picker').replaceChildren();
   for (const t of THEMES) {
+    const box = t.id.startsWith('pal-') ? $('#pal-picker') : $('#theme-picker');
     const b = button('', () => applyTheme(t.id), 'theme-opt' + (t.id === cur ? ' on' : ''), t.name);
     const sw = el('div', 'theme-swatch');
     for (const c of t.colors) {

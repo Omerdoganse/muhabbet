@@ -560,7 +560,7 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px r
 
 /* Ayarlardaki tema seçici */
 .theme-picker { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.theme-picker .theme-opt:nth-child(n + 6) .theme-swatch { border-radius: 0; }
+#theme-picker .theme-opt:nth-child(n + 6) .theme-swatch { border-radius: 0; }
 .theme-opt {
   border: 2px solid var(--border); background: var(--surface); color: var(--text); border-radius: 14px; padding: 8px 4px;
   font-size: 12px; font-weight: 700; display: flex; flex-direction: column; align-items: center; gap: 6px;
@@ -1134,3 +1134,88 @@ html.no-anim :is(.bjt-seat, .bjt-tag, .bjt-timer) { animation: none !important; 
 }
 .ap-dev:hover { border-color: var(--accent); }
 .ap-row.ap-focus { background: var(--active); box-shadow: inset 3px 0 0 var(--accent); }
+
+/* =================== 🎨 RENK PALETİ TEMALARI =================== */
+/* Her palet 3 renkten oluşur: baskın zemin (--p-bg), ikincil renk (--p-2) ve küçük ama güçlü bir vurgu (--p-acc).
+   Kural: çok renk değil, az renk + net kontrast. Diğer bütün tonlar bu üç renkten karıştırılarak üretilir.
+   pal-d-* = koyu zeminli, pal-l-* = açık zeminli. */
+[data-theme='pal-l-sky']      { --p-bg: #0593C6; --p-2: #0593C6; --p-acc: #D83995; --p-on: #ffffff; --p-ink: #062a3a; }
+[data-theme='pal-l-sand']     { --p-bg: #F0E5DB; --p-2: #474329; --p-acc: #FC75B4; --p-on: #2a2716; --p-ink: #474329; }
+[data-theme='pal-l-flamingo'] { --p-bg: #FAC7E1; --p-2: #A5467C; --p-acc: #004AFD; --p-on: #ffffff; --p-ink: #4a1736; }
+[data-theme='pal-d-coffee']   { --p-bg: #693822; --p-2: #C48B67; --p-acc: #FE4D03; --p-on: #ffffff; }
+[data-theme='pal-d-midnight'] { --p-bg: #010511; --p-2: #0046DE; --p-acc: #FEB192; --p-on: #2a1206; }
+[data-theme='pal-d-navy']     { --p-bg: #03203D; --p-2: #639CC5; --p-acc: #EB2F33; --p-on: #ffffff; }
+[data-theme='pal-d-forest']   { --p-bg: #012B1D; --p-2: #01B36C; --p-acc: #FEB192; --p-on: #2b1206; }
+[data-theme='pal-d-cherry']   { --p-bg: #6D0317; --p-2: #E52150; --p-acc: #F4EB06; --p-on: #3a0010; }
+[data-theme='pal-d-galaxy']   { --p-bg: #04183B; --p-2: #2C92E5; --p-acc: #ED1F9E; --p-on: #ffffff; }
+
+/* Ortak: renkler paletten türetilir */
+[data-theme^='pal-'] {
+  --accent: var(--p-acc); --accent-2: var(--p-acc); --accent-3: var(--p-2);
+  --hover: color-mix(in srgb, var(--p-2) 12%, transparent);
+  --active: color-mix(in srgb, var(--p-acc) 20%, transparent);
+  --radius: 20px;
+  --speak: var(--p-acc); --speak-ring: color-mix(in srgb, var(--p-acc) 85%, transparent); --speak-glow: color-mix(in srgb, var(--p-acc) 55%, transparent);
+}
+/* Açık zeminli paletler: zemin renkli, paneller neredeyse beyaz, yazı paletin koyu rengi */
+[data-theme^='pal-l-'] {
+  --text: var(--p-ink); --muted: color-mix(in srgb, var(--p-ink) 58%, #ffffff);
+  --panel: color-mix(in srgb, #ffffff 90%, var(--p-bg)); --panel-solid: var(--panel);
+  --surface: color-mix(in srgb, #ffffff 95%, var(--p-bg)); --surface-2: color-mix(in srgb, #ffffff 84%, var(--p-bg));
+  --border: color-mix(in srgb, var(--p-ink) 12%, #ffffff);
+  --shadow: 0 14px 36px color-mix(in srgb, var(--p-ink) 16%, transparent);
+  --bg:
+    radial-gradient(900px 520px at 85% 110%, color-mix(in srgb, var(--p-acc) 26%, transparent), transparent 60%),
+    radial-gradient(900px 600px at 0% 0%, color-mix(in srgb, #ffffff 30%, transparent), transparent 60%),
+    linear-gradient(150deg, var(--p-bg), color-mix(in srgb, var(--p-bg) 82%, var(--p-2)));
+  --b-blue: color-mix(in srgb, var(--p-2) 14%, #ffffff); --b-purple: color-mix(in srgb, var(--p-2) 22%, #ffffff);
+  --b-green: color-mix(in srgb, var(--p-2) 9%, #ffffff); --b-pink: color-mix(in srgb, var(--p-acc) 16%, #ffffff);
+  --b-orange: color-mix(in srgb, var(--p-acc) 10%, #ffffff); --b-yellow: color-mix(in srgb, var(--p-bg) 24%, #ffffff);
+}
+/* Koyu zeminli paletler: zemin baskın renk, paneller ikincil renge doğru hafif aydınlanır, yazı açık */
+[data-theme^='pal-d-'] {
+  --text: color-mix(in srgb, #ffffff 90%, var(--p-2)); --muted: color-mix(in srgb, #ffffff 52%, var(--p-2));
+  --panel: color-mix(in srgb, var(--p-bg) 90%, var(--p-2)); --panel-solid: var(--panel);
+  --surface: color-mix(in srgb, var(--p-bg) 80%, var(--p-2)); --surface-2: color-mix(in srgb, var(--p-bg) 72%, var(--p-2));
+  --border: color-mix(in srgb, var(--p-bg) 62%, var(--p-2));
+  --shadow: 0 18px 44px rgba(0, 0, 0, 0.4);
+  --bg:
+    radial-gradient(1000px 600px at 10% 0%, color-mix(in srgb, var(--p-2) 34%, transparent), transparent 60%),
+    radial-gradient(800px 520px at 95% 100%, color-mix(in srgb, var(--p-acc) 20%, transparent), transparent 60%),
+    linear-gradient(160deg, var(--p-bg), color-mix(in srgb, var(--p-bg) 70%, #000000));
+  --b-blue: color-mix(in srgb, var(--p-bg) 70%, var(--p-2)); --b-purple: color-mix(in srgb, var(--p-bg) 60%, var(--p-2));
+  --b-green: color-mix(in srgb, var(--p-bg) 78%, var(--p-2)); --b-pink: color-mix(in srgb, var(--p-bg) 76%, var(--p-acc));
+  --b-orange: color-mix(in srgb, var(--p-bg) 84%, var(--p-acc)); --b-yellow: color-mix(in srgb, var(--p-bg) 66%, var(--p-2));
+}
+[data-theme^='pal-'] body { background-attachment: fixed; }
+[data-theme^='pal-'] .decor { display: none; }
+[data-theme^='pal-'] .login { background: var(--bg); }
+[data-theme^='pal-'] .brand { background: none; color: var(--accent); -webkit-text-fill-color: currentColor; }
+[data-theme^='pal-l-'] .brand { color: var(--p-ink); }
+[data-theme^='pal-'] :is(.btn-primary, .send-btn) {
+  background: var(--p-acc); color: var(--p-on);
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--p-acc) 40%, transparent);
+}
+[data-theme^='pal-'] .btn-primary:hover { box-shadow: 0 12px 26px color-mix(in srgb, var(--p-acc) 50%, transparent); }
+[data-theme^='pal-'] .btn-ghost { border-color: var(--border); }
+[data-theme^='pal-'] .channel .badge { background: var(--p-acc); color: var(--p-on); }
+[data-theme^='pal-'] .channel.active { background: var(--active); color: var(--text); }
+[data-theme^='pal-'] :is(input, select, textarea) { background: var(--surface); color: var(--text); border-color: var(--border); }
+[data-theme^='pal-'] :is(input, select, textarea):focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--active); }
+[data-theme^='pal-'] .chat-form #chat-input:disabled { background: var(--surface-2); }
+[data-theme^='pal-'] .file-card:hover { background: var(--surface-2); }
+[data-theme^='pal-'] .chat-icon, [data-theme^='pal-'] .user-panel { background: var(--surface-2); }
+[data-theme^='pal-'] .chat-header { border-bottom-color: var(--border); }
+[data-theme^='pal-'] :is(.missed, .game-pick) { background: var(--surface-2); }
+[data-theme^='pal-'] .modal { background: color-mix(in srgb, var(--p-bg) 45%, rgba(0, 0, 0, 0.45)); }
+[data-theme^='pal-'] .drop-overlay { background: color-mix(in srgb, var(--panel) 88%, transparent); }
+[data-theme^='pal-'] ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--p-2) 40%, transparent); }
+[data-theme^='pal-'] .sel-glow { box-shadow: 0 0 22px -8px var(--accent); }
+[data-theme^='pal-d-'] .word-chip { background: var(--surface-2); }
+[data-theme^='pal-d-'] .icon-btn.off { background: rgba(255, 92, 122, 0.18); }
+[data-theme^='pal-d-'] .voice-status { background: color-mix(in srgb, var(--p-2) 14%, transparent); }
+[data-theme^='pal-d-'] .vs-title { color: var(--green); }
+[data-theme^='pal-d-'] :is(.msg-time, .hint) { color: var(--muted); }
+[data-theme^='pal-l-'] .voice-status { background: color-mix(in srgb, var(--p-2) 10%, #ffffff); }
+/* Ayarlar: paletler ayrı bir başlık altında */
+.pal-title { margin-top: 10px; font-size: 12px; font-weight: 800; color: var(--muted); letter-spacing: .03em; }
