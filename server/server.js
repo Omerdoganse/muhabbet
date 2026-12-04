@@ -419,6 +419,23 @@ io.on('connection', (socket) => {
     stats.message(u);
   });
 
+  // "Yazıyor…" göstergesi: herkes o an baktığı kanalın odasına girer, sinyal sadece o kanala bakanlara gider
+  let watching = null;
+  let lastTyping = 0;
+  socket.on('watch', (channel) => {
+    if (watching) socket.leave('w:' + watching);
+    watching = typeof channel === 'string' && isText(channel) ? channel : null;
+    if (watching) socket.join('w:' + watching);
+  });
+  socket.on('typing', ({ channel, to } = {}) => {
+    const u = me();
+    const t = Date.now();
+    if (!u || t - lastTyping < 1500) return; // saniyede en fazla bir kez (fazlası yok sayılır)
+    lastTyping = t;
+    if (to && users.get(to)) io.to(to).emit('typing', { id: socket.id, name: u.name, dm: true });
+    else if (typeof channel === 'string' && isText(channel)) socket.to('w:' + channel).emit('typing', { id: socket.id, name: u.name, channel });
+  });
+
   socket.on('money-table', (ack) => typeof ack === 'function' && ack(moneyTable()));
 
   // Kendi mesajını sil (admin herkesinkini silebilir)

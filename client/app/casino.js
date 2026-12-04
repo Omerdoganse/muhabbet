@@ -143,7 +143,19 @@ function resultEl() {
 function showResult(box, net, text) {
   box.className = 'cz-result ' + (net > 0 ? 'win' : net < 0 ? 'lose' : 'push');
   box.textContent = text + (net > 0 ? `  +${fmt(net)} ₺` : net < 0 ? `  −${fmt(-net)} ₺` : '');
-  if (net > 0) beep(880, 0.15);
+  if (net > 0) {
+    beep(880, 0.15);
+    // Kazanınca altın para yağmuru; büyük kazançta (bahsin 5 katı ve üstü) pencere sallanır
+    const card = $('#casino .modal-card');
+    const big = net >= (CZ.bet || 1) * 5;
+    rain(card, ['🪙', '💰', '🪙', '✨'], big ? 42 : 20, big ? 1900 : 1400);
+    if (big && animOn()) {
+      card.classList.remove('shake');
+      void card.offsetWidth;
+      card.classList.add('shake');
+      setTimeout(() => card.classList.remove('shake'), 700);
+    }
+  }
 }
 
 /* ---------------- Blackjack ---------------- */

@@ -155,6 +155,185 @@ const chatChannel = (id) => {
 };
 const allChatIds = () => [...new Set([...S.textChannels, ...S.voiceChannels].map((c) => c.id))];
 
+/* ---------------- ✨ Animasyonlar (Ayarlar'dan kapatılabilir) ---------------- */
+// Kapatılınca <html> "no-anim" sınıfı alır: hareketler ve cam bulanıklığı durur, efektler çalışmaz
+const animOn = () => !document.documentElement.classList.contains('no-anim');
+function applyAnim(on) {
+  document.documentElement.classList.toggle('no-anim', !on);
+  localStorage.setItem('anim', on ? '1' : '0');
+  const c = $('#anim-check');
+  if (c) c.checked = on;
+}
+applyAnim(localStorage.getItem('anim') !== '0');
+$('#anim-check').onchange = (e) => applyAnim(e.target.checked);
+
+// Ekranda yağmur gibi düşen semboller (emoji, para)
+function rain(container, symbols, count = 18, dur = 1400) {
+  if (!animOn() || !container) return;
+  const layer = el('div', 'fx-rain');
+  container.appendChild(layer);
+  for (let i = 0; i < count; i++) {
+    const s = el('span', null, symbols[i % symbols.length]);
+    s.style.left = Math.random() * 96 + '%';
+    s.style.fontSize = Math.round(20 + Math.random() * 20) + 'px';
+    s.style.animationDelay = Math.round(Math.random() * 450) + 'ms';
+    s.style.animationDuration = Math.round(dur * (0.75 + Math.random() * 0.5)) + 'ms';
+    s.style.setProperty('--rot', Math.round(Math.random() * 140 - 70) + 'deg');
+    layer.appendChild(s);
+  }
+  setTimeout(() => layer.remove(), dur * 1.3 + 500);
+}
+function emojiRain(text) {
+  const seg = [...new Intl.Segmenter().segment(text)].map((x) => x.segment).filter((x) => x.trim());
+  if (seg.length) rain($('#chat'), seg.slice(0, 3), 20);
+}
+
+// "Yazıyor…" göstergesi
+const typingMap = {}; // sohbet anahtarı -> Map(isim -> bitiş zamanı)
+let typingSent = 0, typingTimer = 0;
+function sendWatch() {
+  S.socket?.emit('watch', S.view.type === 'channel' ? S.view.id : null);
+}
+$('#chat-input').addEventListener('input', () => {
+  if (!S.socket || !$('#chat-input').value.trim()) return;
+  const t = Date.now();
+  if (t - typingSent < 2000) return; // en fazla 2 sn'de bir haber ver
+  typingSent = t;
+  if (S.view.type === 'channel') S.socket.emit('typing', { channel: S.view.id });
+  else if (S.view.type === 'dm') {
+    const u = userByName(S.view.name);
+    if (u) S.socket.emit('typing', { to: u.id });
+  }
+});
+function onTyping({ name, channel, dm }) {
+  if (!name || name === S.myName) return;
+  const key = dm ? 'd:' + name : 'c:' + channel;
+  (typingMap[key] ||= new Map()).set(name, Date.now() + 3500);
+  renderTyping();
+}
+function clearTyping(key, name) {
+  if (typingMap[key]?.delete(name)) renderTyping();
+}
+function renderTyping() {
+  const bar = $('#typing-bar');
+  const now = Date.now();
+  for (const m of Object.values(typingMap)) for (const [n, until] of m) if (until < now) m.delete(n);
+  clearTimeout(typingTimer);
+  if (Object.values(typingMap).some((m) => m.size)) typingTimer = setTimeout(renderTyping, 1000);
+  const names = S.view.type === 'money' ? [] : [...(typingMap[viewKey(S.view)]?.keys() || [])];
+  if (!names.length) return bar.classList.add('hidden');
+  const who = names.length === 1 ? `${names[0]} yazıyor` : names.length === 2 ? `${names[0]} ve ${names[1]} yazıyor` : `${names.length} kişi yazıyor`;
+  const u = S.users.find((x) => x.name === names[0]);
+  const dots = el('span', 'typing-dots');
+  dots.append(el('i'), el('i'), el('i'));
+  const av = avatarEl({ name: names[0], id: u?.id }, 22);
+  av.classList.add('typing-av');
+  bar.replaceChildren(av, el('span', 'typing-who', who), dots);
+  bar.classList.remove('hidden');
+}
+
+// Okunmamış rozetlerinin son sayıları (artınca zıplasın diye)
+const badgeSeen = {};
+
+// Konuşma halkası: sesin yüksekliği (0-1) avatarın etrafındaki halkayı büyütür
+function setLevel(id, rms) {
+  const l = Math.min(1, rms * 12).toFixed(2);
+  document.querySelectorAll(`[data-speak="${CSS.escape(id)}"]`).forEach((a) => a.style.setProperty('--lvl', l));
+}
+function addPeerMeter(p) {
+  if (p.meter || !p.micStream) return;
+  try {
+    p.meterSrc = audioCtx().createMediaStreamSource(p.micStream);
+    p.meter = audioCtx().createAnalyser();
+    p.meter.fftSize = 256;
+    p.meterSrc.connect(p.meter);
+  } catch {}
+}
+const lvlBuf = new Float32Array(256);
+setInterval(() => {
+  if (!animOn() || !S.speaking.size) return;
+  for (const id of S.speaking) {
+    const p = id === S.me ? null : S.peers.get(id);
+    if (!p?.meter) continue;
+    p.meter.getFloatTimeDomainData(lvlBuf);
+    let sum = 0;
+    for (const v of lvlBuf) sum += v * v;
+    setLevel(id, Math.sqrt(sum / lvlBuf.length));
+  }
+}, 90);
+
+// Ses odasına giren / çıkan: kimin yeni geldiğini ve kimin az önce çıktığını hatırla
+const voiceAnim = { prev: null, fresh: new Map(), ghosts: [], timer: 0 };
+function voiceChanges() {
+  const now = Date.now();
+  const cur = new Map(S.users.filter((u) => u.voice).map((u) => [u.voice + '|' + u.id, u]));
+  if (voiceAnim.prev && animOn()) {
+    for (const k of cur.keys()) if (!voiceAnim.prev.has(k)) voiceAnim.fresh.set(k, now);
+    for (const [k, u] of voiceAnim.prev) if (!cur.has(k)) voiceAnim.ghosts.push({ ch: u.voice, user: u, at: now });
+  }
+  voiceAnim.prev = cur;
+  for (const [k, t] of voiceAnim.fresh) if (now - t > 600 || !cur.has(k)) voiceAnim.fresh.delete(k);
+  voiceAnim.ghosts = voiceAnim.ghosts.filter((g) => now - g.at < 450);
+  if (voiceAnim.ghosts.length && !voiceAnim.timer) {
+    voiceAnim.timer = setTimeout(() => { voiceAnim.timer = 0; renderVoiceChannels(); }, 470);
+  }
+  return {
+    fresh: new Map([...voiceAnim.fresh].map(([k, t]) => [k, now - t])),
+    ghosts: voiceAnim.ghosts.map((g) => ({ ...g, since: now - g.at })),
+  };
+}
+
+// Pencereler (ayarlar, kumarhane, panel…) tıklanan butondan büyüyerek açılır, kapanınca oraya geri küçülür
+let lastPoint = null;
+const modalSnap = new Map();
+function snapModals() {
+  document.querySelectorAll('.modal:not(.hidden) > .modal-card').forEach((c) => modalSnap.set(c, { rect: c.getBoundingClientRect(), scroll: c.scrollTop }));
+}
+document.addEventListener('pointerdown', (e) => { lastPoint = { x: e.clientX, y: e.clientY, t: Date.now() }; snapModals(); }, true);
+document.addEventListener('keydown', snapModals, true);
+function modalOpenFx(card) {
+  if (!animOn()) return;
+  const r = card.getBoundingClientRect();
+  const o = lastPoint && Date.now() - lastPoint.t < 1500 ? lastPoint : { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  card._origin = o;
+  card.style.setProperty('--fx-dx', Math.round(o.x - (r.left + r.width / 2)) + 'px');
+  card.style.setProperty('--fx-dy', Math.round(o.y - (r.top + r.height / 2)) + 'px');
+  card.classList.remove('fx-open');
+  void card.offsetWidth;
+  card.classList.add('fx-open');
+  card.addEventListener('animationend', () => card.classList.remove('fx-open'), { once: true });
+  modalSnap.set(card, { rect: r, scroll: 0 });
+}
+function modalCloseFx(card) {
+  const snap = modalSnap.get(card);
+  modalSnap.delete(card);
+  if (!animOn() || !snap || !snap.rect.width) return;
+  const r = snap.rect;
+  const o = card._origin || { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  const ghost = card.cloneNode(true);
+  ghost.removeAttribute('id');
+  ghost.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+  ghost.classList.remove('fx-open');
+  ghost.classList.add('fx-ghost');
+  Object.assign(ghost.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+  ghost.style.setProperty('--fx-dx', Math.round(o.x - (r.left + r.width / 2)) + 'px');
+  ghost.style.setProperty('--fx-dy', Math.round(o.y - (r.top + r.height / 2)) + 'px');
+  document.body.appendChild(ghost);
+  ghost.scrollTop = snap.scroll;
+  setTimeout(() => ghost.remove(), 400);
+}
+const modalObserver = new MutationObserver((muts) => {
+  for (const m of muts) {
+    const card = m.target.querySelector(':scope > .modal-card');
+    if (!card) continue;
+    const was = (m.oldValue || '').split(/\s+/).includes('hidden');
+    const now = m.target.classList.contains('hidden');
+    if (was && !now) modalOpenFx(card);
+    else if (!was && now) modalCloseFx(card);
+  }
+});
+document.querySelectorAll('.modal').forEach((m) => modalObserver.observe(m, { attributes: true, attributeFilter: ['class'], attributeOldValue: true }));
+
 /* ---------------- Genel pencere ---------------- */
 let dialogClose = null;
 function openDialog(title, body, actions = []) {
@@ -262,6 +441,7 @@ async function connect(name, url) {
     socket.on('signal', onSignal);
     socket.on('peer-left', closePeer);
     socket.on('speaking', ({ id, speaking }) => setSpeaking(id, speaking));
+    socket.on('typing', onTyping);
     socket.on('yt', onYt);
     socket.on('pomo', onPomo);
     S.socket = socket;
@@ -279,8 +459,14 @@ function onInit(d) {
   S.users = d.users;
   S.history = d.history;
   if (S.view.type === 'channel' && !chatChannel(S.view.id)) S.view = { type: 'channel', id: 'genel' };
+  const fromLogin = !$('#login').classList.contains('hidden');
   $('#login').classList.add('hidden');
   $('#main').classList.remove('hidden');
+  // Giriş yapınca paneller sırayla yerine kayar
+  if (fromLogin && animOn()) {
+    $('#main').classList.add('enter');
+    setTimeout(() => $('#main').classList.remove('enter'), 1200);
+  }
   const me = userById(S.me);
   S.myName = me.name;
   // Küfürlü isimle girildiyse sunucu "Günahkar" yaptı
@@ -299,6 +485,7 @@ function onInit(d) {
     if (n) S.unread['c:' + id] = n;
   }
   renderAll();
+  sendWatch();
   sendGame();
   desktop?.requestGame?.();
   // Yeniden bağlanınca bulunduğun ses kanalına geri dön
@@ -366,7 +553,10 @@ function appendIfVisible(key, list, msg) {
   const box = $('#messages');
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   box.querySelector('.empty')?.remove();
-  box.appendChild(messageEl(msg, list[list.length - 2]));
+  const node = messageEl(msg, list[list.length - 2]);
+  if (animOn()) node.classList.add('arrive'); // yeni mesaj yaylanarak gelir
+  box.appendChild(node);
+  if (msg.text && isOnlyEmoji(msg.text)) emojiRain(msg.text); // tek emoji: ekranda emoji yağmuru
   if (atBottom || msg.mine) box.scrollTop = box.scrollHeight;
   box.lastElementChild.querySelectorAll('img').forEach((img) => img.addEventListener('load', () => {
     if (atBottom || msg.mine) box.scrollTop = box.scrollHeight;
@@ -380,6 +570,7 @@ function appendIfVisible(key, list, msg) {
 
 function onChat(msg) {
   msg.mine = msg.userId === S.me;
+  if (!msg.mine) clearTyping('c:' + msg.channel, msg.name);
   const list = (S.history[msg.channel] ||= []);
   list.push(msg);
   if (list.length > 100) list.shift();
@@ -408,6 +599,7 @@ function onDm(msg) {
   msg.mine = msg.from === S.me;
   if (!msg.mine && S.dmBlocked.has(msg.fromName)) return; // engellenen kişiden gelen özel mesaj gösterilmez
   const other = msg.mine ? msg.toName : msg.fromName;
+  if (!msg.mine) clearTyping('d:' + other, other);
   const list = (S.dms[other] ||= []);
   list.push({ id: msg.id, userId: msg.from, name: msg.fromName, text: msg.text, file: msg.file, ts: msg.ts, mine: msg.mine, reply: msg.reply || null });
   if (list.length > 200) list.splice(0, list.length - 200);
@@ -487,6 +679,13 @@ $('#chat-form').addEventListener('submit', (e) => {
   if (!text) return;
   sendMessage(text);
   input.value = '';
+  // Gönder tuşundaki uçak uçup geri döner
+  if (animOn()) {
+    const b = $('#chat-form .send-btn');
+    b?.classList.remove('fly');
+    void b?.offsetWidth;
+    b?.classList.add('fly');
+  }
   $('#emoji-panel').classList.add('hidden');
 });
 
@@ -1175,6 +1374,8 @@ function openView(view) {
   renderVoiceChannels();
   renderDmList();
   renderMessages();
+  sendWatch();
+  renderTyping();
   if (!$('#chat-input').disabled) $('#chat-input').focus();
 }
 
@@ -1394,8 +1595,11 @@ function renderAll() {
 }
 
 function badge(key) {
-  const n = S.unread[key];
-  return n ? el('span', 'badge', n > 99 ? '99+' : String(n)) : null;
+  const n = S.unread[key] || 0;
+  // Sayı artınca rozet zıplar (her yeniden çizimde değil, sadece arttığında)
+  const prev = badgeSeen[key] || 0;
+  badgeSeen[key] = n;
+  return n ? el('span', 'badge' + (n > prev ? ' bump' : ''), n > 99 ? '99+' : String(n)) : null;
 }
 
 function renderTextChannels() {
@@ -1542,6 +1746,7 @@ function renderBlocked() {
 function renderVoiceChannels() {
   const box = $('#voice-channels');
   box.replaceChildren();
+  const { fresh, ghosts } = voiceChanges();
   for (const ch of S.voiceChannels) {
     const viewing = S.view.type === 'channel' && S.view.id === ch.id;
     const d = el('div', 'channel' + (ch.id === S.myVoice || viewing ? ' active' : ''));
@@ -1563,6 +1768,12 @@ function renderVoiceChannels() {
     const wrap = el('div', 'voice-users');
     for (const u of S.users.filter((x) => x.voice === ch.id)) {
       const row = el('div', 'voice-user');
+      // Odaya yeni giren kayarak eklenir (yeniden çizilirse animasyon kaldığı yerden devam eder)
+      const since = fresh.get(ch.id + '|' + u.id);
+      if (since != null) {
+        row.classList.add('joining');
+        row.style.animationDelay = -since + 'ms';
+      }
       row.append(avatarEl(u), el('span', null, u.name));
       const flags = (u.muted ? '🔇' : '') + (u.deafened ? '🙉' : '');
       if (u.camera) {
@@ -1596,6 +1807,13 @@ function renderVoiceChannels() {
         vol.appendChild(r);
         row.appendChild(vol);
       }
+      wrap.appendChild(row);
+    }
+    // Odadan çıkan kısa süre solarak kaybolur
+    for (const g of ghosts.filter((x) => x.ch === ch.id)) {
+      const row = el('div', 'voice-user leaving');
+      row.style.animationDelay = -g.since + 'ms';
+      row.append(avatarEl({ name: g.user.name }), el('span', null, g.user.name));
       wrap.appendChild(row);
     }
     box.appendChild(wrap);
@@ -1812,6 +2030,7 @@ function startAnalyser() {
     for (const v of buf) sum += v * v;
     const rms = Math.sqrt(sum / buf.length);
     $('#mic-meter').style.width = Math.min(100, rms * 800) + '%';
+    if (speaking && animOn()) setLevel(S.me, rms); // konuşma halkası sesin yüksekliğine göre büyür
     const now = performance.now();
     const live = S.myVoice && !S.muted && !S.deafened;
     if (live && rms > 0.015) lastLoud = now;
@@ -1972,6 +2191,7 @@ function onTrack(p, e) {
   applyPeerAudio(p);
   p.audio.play().catch(() => {});
   clipAddPeer(p);
+  addPeerMeter(p);
 }
 
 function onSignal({ from, data }) {
@@ -2019,6 +2239,7 @@ function closePeer(id) {
   p.audio?.remove();
   p.screenAudio?.remove();
   p.clipSrc?.disconnect();
+  p.meterSrc?.disconnect();
   S.peers.delete(id);
   setSpeaking(id, false);
   renderVideoGrid();
