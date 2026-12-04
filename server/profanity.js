@@ -31,13 +31,27 @@ function norm(word) {
   return w.replace(/(.)\1+/g, '$1'); // "siiiik" → "sik"
 }
 
+// Rastgele harflerin içine saklanan kısa küfürler ("aaaaasikaaaa", "xxyarakxx"):
+// kelime "anlamsız dolgu" gibiyse (aynı harf 3+ kez arka arkaya ya da çok uzun) bu kökler kelimenin her yerinde aranır
+const JUNK_ROOTS = ['sik', 'yarak', 'amk', 'amcik', 'amın', 'amina', 'orospu', 'pic', 'ibne', 'pust', 'got', 'gavat', 'kahpe', 'pezeven', 'fuck'];
+const looksJunk = (raw) => /(.)\1\1/u.test(raw) || [...raw].length >= 15;
+
+// Admin panelinden eklenen yasaklı kelimeler (sadeleşmiş halleri)
+let custom = [];
+function setCustom(words) {
+  custom = [...new Set((words || []).map((x) => norm(String(x).replace(/[^\p{L}\p{N}@$€]/gu, ''))).filter((x) => x.length >= 2))];
+}
+
 function isBad(word) {
   const raw = word.toLocaleLowerCase('tr');
   if (EXACT.has(raw)) return true;
   const w = norm(word);
   if (!w) return false;
   if (EXACT.has(w)) return true;
+  // Kısa (1-3 harf) kelimeler sadece tek başına yazılınca ("mal" ≠ "kemal"), uzunlar kelimenin her yerinde
+  if (custom.some((r) => (r.length <= 3 ? w === r : w.includes(r)))) return true;
   if (ANYWHERE.some((r) => w.includes(r))) return true;
+  if (looksJunk(raw) && JUNK_ROOTS.some((r) => w.includes(r))) return true;
   if (SAFE.some((s) => w.startsWith(s))) return false;
   return PREFIX.some((p) => w.startsWith(p));
 }
@@ -64,7 +78,8 @@ function hiddenSpans(chars) {
   });
   const str = seq.map((x) => x.c).join('');
   const spans = [];
-  for (const root of HIDDEN) {
+  // Panelden eklenen 4+ harfli kelimeler de araya boşluk konsa bile yakalansın
+  for (const root of [...HIDDEN, ...custom.filter((x) => x.length >= 4)]) {
     for (let k = str.indexOf(root); k !== -1; k = str.indexOf(root, k + 1)) spans.push([seq[k].start, seq[k + root.length - 1].end]);
   }
   return spans;
@@ -90,4 +105,4 @@ function hasProfanity(text) {
   return hiddenSpans([...s]).length > 0;
 }
 
-module.exports = { censor, hasProfanity, isBad };
+module.exports = { censor, hasProfanity, isBad, setCustom };

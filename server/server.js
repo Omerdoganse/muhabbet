@@ -164,6 +164,14 @@ function pushMessage(channel, msg) {
   if (list.length > HISTORY_LIMIT) list.shift();
   io.emit('chat', msg);
 }
+// Cevap verilen mesajın kısa özeti (asıl mesaj silinse de alıntı kalır)
+function replyRef(channel, id) {
+  const m = id && (history[channel] || []).find((x) => x.id === id);
+  if (!m) return null;
+  let text = m.text || (m.file ? (m.file.image ? '📷 ' : '📎 ') + (m.file.name || 'dosya') : m.poll ? '📊 Anket' : m.wheel ? '🎡 Çark' : m.game ? '🎮 Oyun' : 'mesaj');
+  if (text.length > 100) text = text.slice(0, 100) + '…';
+  return { id: m.id, name: m.name, text };
+}
 function newMessage(u, channel, extra) {
   return { id: ++msgCounter, channel, userId: u.id, name: u.name, text: '', file: null, ts: now(), ...extra };
 }
@@ -180,12 +188,43 @@ const wallet = require('./wallet')({
     lbTimer ||= setTimeout(() => {
       lbTimer = null;
       io.emit('leaderboard', wallet.top());
+      io.emit('money-table', moneyTable()); // yazı kanallarındaki canlı para tablosu
     }, 1000);
   },
 });
 const casinoApi = require('./casino')({ io, wallet });
+// Canlı para tablosu: herkesin oyun parası (hiç oynamamış çevrimiçi kişiler başlangıç parasıyla görünür)
+const moneyTable = () => ({ start: wallet.START, players: wallet.all() });
 // Kullanım istatistikleri (stats.js): girişler, IP'ler, günlük süreler (sadece admin görür)
 const stats = require('./stats')({ file: path.join(DATA_DIR, 'stats.json'), users });
+// Mesaj geçmişi kalıcı: uygulama kapanıp açılınca, sunucu uyuyup uyanınca da eski mesajlar durur.
+// Sabit kanalların (yazı + ses odası sohbetleri) son 100 mesajı 15 sn'de bir, değiştiyse kaydedilir.
+const historyStore = require('./store')(path.join(DATA_DIR, 'history.json'));
+const FIXED_CHATS = [...FIXED_TEXT, ...FIXED_VOICE];
+const historySnapshot = () => ({ counter: msgCounter, channels: Object.fromEntries(FIXED_CHATS.map((c) => [c, history[c] || []])) });
+let lastHistory = null;
+const historyReady = historyStore.load().then((d) => {
+  if (d && d.channels) {
+    for (const c of FIXED_CHATS) {
+      if (!Array.isArray(d.channels[c])) continue;
+      history[c] = d.channels[c].slice(-HISTORY_LIMIT);
+      // Yarım kalan mini oyunlar sunucu yeniden başlayınca devam edemez: bitmiş say
+      for (const m of history[c]) if (m.game && !m.game.over) Object.assign(m.game, { over: true, interrupted: true });
+    }
+    msgCounter = Math.max(msgCounter, Number(d.counter) || 0);
+  }
+  lastHistory = JSON.stringify(historySnapshot());
+});
+async function saveHistory() {
+  const snap = historySnapshot();
+  const raw = JSON.stringify(snap);
+  if (raw === lastHistory) return;
+  lastHistory = raw;
+  await historyStore.save(snap);
+}
+setInterval(saveHistory, 15000);
+require('./shutdown')(saveHistory);
+
 // Admin yetkileri (admin.js)
 const adminApi = require('./admin')({ io, users, history, wallet, file: path.join(DATA_DIR, 'admin.json'), stats, broadcastUsers: () => broadcastUsers(), cleanText: (t, m) => cleanText(t, m), pushMessage, newMessage });
 
@@ -371,23 +410,41 @@ io.on('connection', (socket) => {
   });
 
   /* --- Yazılı sohbet --- */
-  socket.on('chat', ({ channel, text, file } = {}) => {
+  socket.on('chat', ({ channel, text, file, replyTo } = {}) => {
     const u = me();
     text = chatText(text);
     file = cleanFile(file);
     if (!u || (!text && !file) || !isText(channel)) return;
-    pushMessage(channel, newMessage(u, channel, { text, file }));
+    pushMessage(channel, newMessage(u, channel, { text, file, reply: replyRef(channel, replyTo) }));
     stats.message(u);
   });
 
+  socket.on('money-table', (ack) => typeof ack === 'function' && ack(moneyTable()));
+
+  // Kendi mesajını sil (admin herkesinkini silebilir)
+  socket.on('msg-delete', ({ channel, id } = {}, ack) => {
+    const u = me();
+    const reply = (r) => typeof ack === 'function' && ack(r);
+    const list = history[channel];
+    const i = u && list ? list.findIndex((m) => m.id === id) : -1;
+    if (i < 0) return reply({ error: 'Mesaj bulunamadı.' });
+    const lower = (n) => String(n).toLocaleLowerCase('tr');
+    if (lower(list[i].name) !== lower(u.name) && !u.admin) return reply({ error: 'Sadece kendi mesajını silebilirsin.' });
+    list.splice(i, 1);
+    io.emit('msg-delete', { channel, id });
+    reply({ ok: true });
+  });
+
   // Özel mesaj: sunucuda saklanmaz, sadece iki kişiye iletilir
-  socket.on('dm', ({ to, text, file } = {}) => {
+  socket.on('dm', ({ to, text, file, reply } = {}) => {
     const a = me();
     const b = users.get(to);
     text = chatText(text);
     file = cleanFile(file);
     if (!a || !b || (!text && !file)) return;
-    const msg = { id: ++msgCounter, from: a.id, fromName: a.name, to: b.id, toName: b.name, text, file, ts: now() };
+    // Özel mesajlar sunucuda saklanmadığı için alıntıyı gönderen tarafın yolladığı özetten al
+    reply = reply && typeof reply === 'object' ? { id: Number(reply.id) || 0, name: cleanText(reply.name, 24), text: cleanText(reply.text, 110) } : null;
+    const msg = { id: ++msgCounter, from: a.id, fromName: a.name, to: b.id, toName: b.name, text, file, ts: now(), reply };
     io.to(b.id).emit('dm', msg);
     if (b.id !== a.id) socket.emit('dm', msg);
   });
@@ -589,7 +646,7 @@ server.on('error', (e) => {
   if (!process.env.EMBEDDED) process.exit(1);
 });
 // Kayıtlı paralar ve admin ayarları yüklenince bağlantı kabul etmeye başla
-Promise.all([wallet.ready, adminApi.ready, stats.ready]).finally(() => {
+Promise.all([wallet.ready, adminApi.ready, stats.ready, historyReady]).finally(() => {
   server.listen(PORT, () => {
     console.log(`Muhabbet sunucusu çalışıyor: http://localhost:${PORT}` + (wallet.remote ? ' (kayıtlar: Upstash)' : ' (kayıtlar: disk)'));
   });

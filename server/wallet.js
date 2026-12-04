@@ -1,6 +1,7 @@
 // Oyun parası (gerçek para değil): herkes 1000 ₺ ile başlar.
 // Bakiyeler isme göre tutulur; store.js ile diske ya da Upstash veritabanına kaydedilir.
 const createStore = require('./store');
+const onShutdown = require('./shutdown');
 
 const START = 1000; // başlangıç parası
 const DAILY = 200; // günlük bonus
@@ -97,12 +98,9 @@ module.exports = function createWallet({ file, onChange }) {
   }
 
   // Sunucu kapanırken (ör. Render yeni sürüme geçerken) bekleyen kaydı yaz
-  for (const sig of ['SIGINT', 'SIGTERM']) {
-    process.on(sig, async () => {
-      if (saveTimer || saving) await Promise.race([saveNow(), new Promise((r) => setTimeout(r, 4000))]);
-      process.exit(0);
-    });
-  }
+  onShutdown(async () => {
+    if (saveTimer || saving) await saveNow();
+  });
   // Admin: bakiyeyi doğrudan ayarla / herkesi sıfırla
   function set(name, value) {
     const r = get(name);

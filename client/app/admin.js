@@ -312,6 +312,19 @@ function apManage(body) {
     button('↺', () => apDo({ action: 'repent', text: '' }, 'Varsayılan cümleye dönüldü'), 'chip', `Varsayılana dön: "${r.repentDefault || ''}"`),
   );
 
+  // 🚫 Panelden eklenen yasaklı kelimeler
+  const wordIn = inputEl('Yasaklanacak kelime yaz (örn. salak)…', '', 40);
+  const addWord = () => {
+    if (!wordIn.value.trim()) return;
+    apDo({ action: 'word-add', word: wordIn.value }, `"${wordIn.value.trim()}" yasaklı kelimelere eklendi`);
+  };
+  wordIn.onkeydown = (e) => { if (e.key === 'Enter') addWord(); };
+  const wordRow = el('div', 'adm-line');
+  wordRow.append(wordIn, button('➕ Ekle', addWord, 'btn-primary small'));
+  const words = el('div', 'chips');
+  if (!(r.words || []).length) words.appendChild(el('span', 'hint', 'Henüz eklediğin kelime yok (hazır küfür listesi zaten çalışıyor).'));
+  for (const w of r.words || []) words.appendChild(button(`${w} ✖`, () => apDo({ action: 'word-remove', word: w }, `"${w}" listeden çıkarıldı`), 'chip', 'Listeden çıkar'));
+
   const bans = el('div', 'chips');
   if (!r.banned.length) bans.appendChild(el('span', 'hint', 'Yasaklı kimse yok.'));
   for (const b of r.banned) bans.appendChild(button(`${b} ✖`, () => apDo({ action: 'unban', name: b }, `${b} yasağı kaldırıldı`), 'chip', 'Yasağı kaldır'));
@@ -329,6 +342,8 @@ function apManage(body) {
     el('div', 'adm-title', '📢 Duyuru'), annRow,
     el('div', 'adm-title', '😇 Küfür yazılınca mesajın yerine yazılacak cümle'), repRow,
     el('p', 'hint', 'Biri sohbette ya da özel mesajda küfür ederse mesajının tamamı bu cümleye dönüşür. Boş bırakıp kaydedersen varsayılana döner.'),
+    el('div', 'adm-title', '🚫 Yasaklı kelimelerim (tıkla: çıkar)'), wordRow, words,
+    el('p', 'hint', '4 ve daha uzun kelimeler her yazımda yakalanır ("salak" → "salaksın", "s a l a k"). 1-3 harfliler sadece tek başına yazılınca yakalanır ("mal" yasaklanınca "kemal" bozulmaz); ekli hallerini ayrıca ekleyebilirsin.'),
     el('div', 'adm-title', '⛔ Yasaklılar (tıkla: yasağı kaldır)'), bans,
     el('div', 'adm-title', '⚠️ Dikkat'), danger,
     el('p', 'hint', 'Mesaj silmek için sohbette mesajın üstüne gel ve 🗑 düğmesine bas.'),

@@ -142,7 +142,7 @@ const fmtTime = (sec) => {
   sec = Math.max(0, Math.round(sec));
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 };
-const viewKey = (v) => (v.type === 'channel' ? 'c:' + v.id : 'd:' + v.name);
+const viewKey = (v) => (v.type === 'channel' ? 'c:' + v.id : v.type === 'money' ? 'm:' : 'd:' + v.name);
 const absUrl = (u) => S.serverUrl + u;
 const chName = (id) => S.textChannels.find((c) => c.id === id)?.name || S.voiceChannels.find((c) => c.id === id)?.name || id;
 const saveLastRead = () => localStorage.setItem('lastRead', JSON.stringify(S.lastRead));
@@ -249,6 +249,8 @@ async function connect(name, url) {
       if (!first) toast('Bağlantı koptu, yeniden bağlanılıyor…');
     });
     socket.on('users', onUsers);
+    socket.on('money-table', onMoneyTable);
+    socket.on('users', () => { if (S.view.type === 'money') renderMoneyView(); }); // çevrimiçi işaretleri
     socket.on('channels', onChannels);
     socket.on('chat', onChat);
     socket.on('msg-update', onMsgUpdate);
@@ -401,7 +403,7 @@ function onDm(msg) {
   if (!msg.mine && S.dmBlocked.has(msg.fromName)) return; // engellenen kişiden gelen özel mesaj gösterilmez
   const other = msg.mine ? msg.toName : msg.fromName;
   const list = (S.dms[other] ||= []);
-  list.push({ userId: msg.from, name: msg.fromName, text: msg.text, file: msg.file, ts: msg.ts, mine: msg.mine });
+  list.push({ id: msg.id, userId: msg.from, name: msg.fromName, text: msg.text, file: msg.file, ts: msg.ts, mine: msg.mine, reply: msg.reply || null });
   if (list.length > 200) list.splice(0, list.length - 200);
   saveDms();
   const key = 'd:' + other;
@@ -418,14 +420,58 @@ function saveDms() {
 }
 
 function sendMessage(text, file, channel) {
-  if (!S.socket) return;
+  if (!S.socket || (!channel && S.view.type === 'money')) return;
+  // Cevap verilen mesaj (sadece şu an açık olan sohbete gönderiliyorsa)
+  const reply = !channel || channel === S.view.id ? S.reply : null;
   if (channel || S.view.type === 'channel') {
-    S.socket.emit('chat', { channel: channel || S.view.id, text, file });
+    S.socket.emit('chat', { channel: channel || S.view.id, text, file, replyTo: reply?.id });
   } else {
     const u = userByName(S.view.name);
     if (!u) return toast(`${S.view.name} şu an çevrimdışı.`);
-    S.socket.emit('dm', { to: u.id, text, file });
+    S.socket.emit('dm', { to: u.id, text, file, reply });
   }
+  if (reply) clearReply();
+}
+
+/* ---------------- Mesaja cevap verme ---------------- */
+// Cevap verilen mesajın kısa özeti (yazı yoksa ne olduğunu söyle)
+function msgSummary(m) {
+  if (m.text) return m.text.length > 100 ? m.text.slice(0, 100) + '…' : m.text;
+  if (m.file) return (m.file.image ? '📷 ' : '📎 ') + (m.file.name || 'dosya');
+  if (m.poll) return '📊 Anket';
+  if (m.wheel) return '🎡 Çark';
+  if (m.game) return '🎮 Oyun';
+  return 'mesaj';
+}
+function startReply(m) {
+  S.reply = { id: m.id, name: m.mine ? S.myName : m.name, text: msgSummary(m) };
+  const bar = $('#reply-bar');
+  bar.replaceChildren(
+    el('span', 'reply-bar-text', `↩ ${S.reply.name} kişisine cevap: `),
+    el('span', 'reply-bar-quote', S.reply.text),
+    button('✖', clearReply, 'reply-bar-x', 'Cevabı iptal et (Esc)'),
+  );
+  bar.classList.remove('hidden');
+  $('#chat-input').focus();
+}
+function clearReply() {
+  S.reply = null;
+  $('#reply-bar').classList.add('hidden');
+}
+$('#chat-input').addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.reply) clearReply(); });
+// Cevaptaki alıntıya tıklayınca asıl mesaja git ve kısa süre parlat
+function jumpToMsg(id) {
+  const row = $('#messages').querySelector(`[data-msg="${id}"]`);
+  if (!row) return toast('Asıl mesaj artık sohbette yok.');
+  row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  row.classList.remove('flash');
+  void row.offsetWidth;
+  row.classList.add('flash');
+}
+// Kendi mesajını (admin herkesinkini) sil
+async function deleteMsg(msg) {
+  if (!(await confirmBox('Bu mesaj herkesten silinsin mi?'))) return;
+  S.socket.emit('msg-delete', { channel: msg.channel, id: msg.id }, (r) => { if (r?.error) toast(r.error); });
 }
 
 $('#chat-form').addEventListener('submit', (e) => {
@@ -915,6 +961,14 @@ function messageEl(msg, prev) {
     head.append(n, el('span', 'msg-time', new Date(msg.ts).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })));
     body.appendChild(head);
   }
+  // Bu mesaj başka bir mesaja cevapsa üstte alıntısı
+  if (msg.reply) {
+    const q = el('div', 'reply-quote');
+    q.append(el('b', null, '↩ ' + msg.reply.name), document.createTextNode(' ' + msg.reply.text));
+    q.title = 'Asıl mesaja git';
+    q.onclick = () => jumpToMsg(msg.reply.id);
+    body.appendChild(q);
+  }
   if (msg.text) {
     const b = el('div', 'bubble ' + pick(BUBBLES, msg.name) + (isOnlyEmoji(msg.text) ? ' only-emoji' : ''));
     linkify(msg.text, b);
@@ -925,8 +979,13 @@ function messageEl(msg, prev) {
   if (msg.wheel) body.appendChild(wheelEl(msg));
   if (msg.game) body.appendChild(gameEl(msg));
   row.appendChild(body);
-  // Admin her mesajı silebilir (admin.js)
-  if (S.isAdmin && msg.id && msg.channel && typeof adminDeleteBtn === 'function') row.appendChild(adminDeleteBtn(msg));
+  // Üstüne gelince: ↩ cevapla, 🗑 sil (kendi mesajın; admin herkesinkini)
+  if (msg.id) {
+    const tools = el('div', 'msg-tools');
+    tools.appendChild(button('↩', (e) => { e.stopPropagation(); startReply(msg); }, 'msg-tool', 'Cevapla'));
+    if (msg.channel && (msg.mine || S.isAdmin)) tools.appendChild(button('🗑', (e) => { e.stopPropagation(); deleteMsg(msg); }, 'msg-tool', msg.mine ? 'Mesajımı sil' : 'Mesajı herkesten sil (admin)'));
+    row.appendChild(tools);
+  }
   return row;
 }
 
@@ -964,6 +1023,16 @@ function renderHeader() {
   const icon = $('#chat-icon');
   const input = $('#chat-input');
   $('#header-tools').classList.toggle('hidden', S.view.type !== 'channel');
+  // Para tablosunda mesaj yazılmaz
+  $('#chat-form').classList.toggle('hidden', S.view.type === 'money');
+  if (S.view.type === 'money') {
+    icon.className = 'chat-icon';
+    icon.style.background = '';
+    icon.textContent = '💰';
+    $('#chat-title').textContent = 'para-tablosu';
+    $('#chat-sub').textContent = '🔴 Canlı · herkesin oyun parası';
+    return;
+  }
   if (S.view.type === 'channel') {
     const ch = chatChannel(S.view.id);
     icon.className = 'chat-icon';
@@ -991,6 +1060,7 @@ function renderHeader() {
 }
 
 function renderMessages() {
+  if (S.view.type === 'money') return renderMoneyView();
   const box = $('#messages');
   box.replaceChildren();
   const list = currentList();
@@ -1030,6 +1100,7 @@ function renderMessages() {
 }
 
 function openView(view) {
+  if (viewKey(view) !== viewKey(S.view)) clearReply();
   S.view = view;
   delete S.unread[viewKey(view)];
   renderTextChannels();
@@ -1271,6 +1342,63 @@ function renderTextChannels() {
     d.onclick = () => openView({ type: 'channel', id: ch.id });
     box.appendChild(d);
   }
+  // Canlı para tablosu (mesaj yazılmaz, herkesin parası anlık görünür)
+  const m = el('div', 'channel money-channel' + (S.view.type === 'money' ? ' active' : ''));
+  m.append(el('span', 'ico', '💰'), el('span', null, 'para-tablosu'), el('span', 'live-dot', 'CANLI'));
+  m.onclick = () => openView({ type: 'money' });
+  box.appendChild(m);
+}
+
+/* ---------------- 💰 Canlı para tablosu ---------------- */
+S.money = null;
+function requestMoney() {
+  S.socket?.emit('money-table', (d) => { S.money = d; if (S.view.type === 'money') renderMoneyView(); });
+}
+function onMoneyTable(d) {
+  const prev = new Map((S.money?.players || []).map((p) => [p.name, p.balance]));
+  S.money = d;
+  if (S.view.type === 'money') renderMoneyView(prev);
+}
+function renderMoneyView(prev) {
+  const box = $('#messages');
+  box.replaceChildren();
+  const d = S.money;
+  if (!d) {
+    box.appendChild(el('div', 'empty', 'Yükleniyor…'));
+    return requestMoney();
+  }
+  const lowerTR = (n) => String(n).toLocaleLowerCase('tr');
+  const online = new Set(S.users.map((u) => lowerTR(u.name)));
+  // Hiç oynamamış çevrimiçi kişiler de başlangıç parasıyla listede olsun
+  const players = [...d.players];
+  for (const u of S.users) if (!players.some((p) => lowerTR(p.name) === lowerTR(u.name))) players.push({ name: u.name, balance: d.start, played: 0, won: 0, lost: 0 });
+  players.sort((a, b) => b.balance - a.balance);
+  const total = players.reduce((s, p) => s + p.balance, 0);
+  const wrap = el('div', 'money-view');
+  wrap.appendChild(el('div', 'money-sum', `👥 ${players.length} oyuncu · toplam ${total.toLocaleString('tr')} ₺ · 🟢 ${players.filter((p) => online.has(lowerTR(p.name))).length} çevrimiçi`));
+  const table = el('div', 'money-table');
+  const head = el('div', 'money-row head');
+  ['#', 'Oyuncu', 'Para', 'Kazanç / kayıp', 'Oyun'].forEach((h) => head.appendChild(el('span', null, h)));
+  table.appendChild(head);
+  players.forEach((p, i) => {
+    const me = lowerTR(p.name) === lowerTR(S.myName);
+    const row = el('div', 'money-row' + (me ? ' me' : ''));
+    const old = prev?.get(p.name);
+    if (old != null && old !== p.balance) row.classList.add(p.balance > old ? 'up' : 'down'); // değişince kısa süre renklenir
+    const net = (p.won || 0) - (p.lost || 0);
+    row.append(
+      el('span', 'money-rank', ['🥇', '🥈', '🥉'][i] || String(i + 1)),
+      el('span', 'money-name', (online.has(lowerTR(p.name)) ? '🟢 ' : '⚪ ') + p.name + (me ? ' (sen)' : '')),
+      el('span', 'money-bal', p.balance.toLocaleString('tr') + ' ₺'),
+      el('span', 'money-net ' + (net > 0 ? 'pos' : net < 0 ? 'neg' : ''), (net > 0 ? '+' : '') + net.toLocaleString('tr') + ' ₺'),
+      el('span', 'money-played', String(p.played || 0)),
+    );
+    table.appendChild(row);
+  });
+  wrap.appendChild(table);
+  wrap.appendChild(el('p', 'hint', 'Kumarhanede ya da mini oyunlarda para değişince tablo kendiliğinden güncellenir. Oyun parası gerçek para değildir.'));
+  box.appendChild(wrap);
+  renderHeader();
 }
 
 function renderDmList() {

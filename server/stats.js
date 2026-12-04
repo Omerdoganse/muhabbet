@@ -21,6 +21,13 @@ module.exports = function setupStats({ file, users }) {
   });
   let saveTimer = null;
   const save = () => { saveTimer ||= setTimeout(() => { saveTimer = null; store.save(data); }, 5000); };
+  // Sunucu kapanırken bekleyen kaydı hemen yaz
+  require('./shutdown')(async () => {
+    if (!saveTimer) return;
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    await store.save(data);
+  });
 
   function day(name) {
     const d = (data.days[dayKey()] ||= {});

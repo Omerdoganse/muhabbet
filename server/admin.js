@@ -3,12 +3,14 @@
 // Yoksa ilk kez "admin şifresi belirle" diyen kişinin şifresi kaydedilir (admin.json, şifrenin kendisi değil özeti).
 const crypto = require('crypto');
 const createStore = require('./store');
+const { setCustom } = require('./profanity');
 
 module.exports = function setupAdmin({ io, users, history, wallet, file, stats, broadcastUsers, cleanText, pushMessage, newMessage }) {
   const store = createStore(file);
   let data = { salt: null, hash: null, tokens: [], banned: [] };
   const ready = store.load().then((d) => {
     if (d && typeof d === 'object') data = { ...data, ...d };
+    setCustom(data.words);
   });
   const save = () => store.save(data);
   const ENV = process.env.ADMIN_PASSWORD || '';
@@ -105,10 +107,21 @@ module.exports = function setupAdmin({ io, users, history, wallet, file, stats, 
         save();
         return { ok: true, repent: repentText() };
       }
+      // Panelden eklenen yasaklı kelimeler
+      case 'word-add':
+      case 'word-remove': {
+        const w = String(d.word || '').trim().toLocaleLowerCase('tr').slice(0, 40);
+        if (!w) return { error: 'Kelime boş olamaz.' };
+        const list = data.words || [];
+        data.words = d.action === 'word-add' ? [...new Set([...list, w])] : list.filter((x) => x !== w);
+        setCustom(data.words);
+        save();
+        return { ok: true, words: data.words };
+      }
       case 'stats':
         return { ok: true, ...stats.report() };
       case 'info':
-        return { ok: true, players: wallet.all(), banned: data.banned, online: [...users.values()].map((x) => x.name), repent: repentText(), repentDefault: REPENT_DEFAULT };
+        return { ok: true, players: wallet.all(), banned: data.banned, online: [...users.values()].map((x) => x.name), repent: repentText(), repentDefault: REPENT_DEFAULT, words: data.words || [] };
       default:
         return { error: 'Bilinmeyen işlem.' };
     }
