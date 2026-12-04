@@ -2821,7 +2821,22 @@ function applyTheme(id) {
   else document.documentElement.dataset.theme = id;
   localStorage.setItem('theme', id);
   renderThemePicker();
+  $('#glass-row').classList.toggle('hidden', id !== 'glass');
 }
+// Cam saydamlığı: yükseldikçe paneller daha şeffaf ve daha az bulanık olur (arkadaki ışıklar daha net görünür)
+function applyGlass(v) {
+  v = Math.max(0, Math.min(100, Number(v)));
+  const t = v / 100;
+  const r = document.documentElement.style;
+  r.setProperty('--glass-a', (0.16 * (1 - t) + 0.01).toFixed(3));
+  r.setProperty('--glass-blur', Math.round(26 - 20 * t) + 'px');
+  $('#glass-val').textContent = '%' + v;
+  $('#glass-level').value = v;
+  localStorage.setItem('glass', String(v));
+}
+applyGlass(localStorage.getItem('glass') ?? 70);
+$('#glass-level').oninput = (e) => applyGlass(e.target.value);
+$('#glass-row').classList.toggle('hidden', (localStorage.getItem('theme') || 'fun') !== 'glass');
 function renderThemePicker() {
   const box = $('#theme-picker');
   const cur = localStorage.getItem('theme') || 'fun';

@@ -683,9 +683,15 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px r
 [data-theme='glass'] {
   --text: #e9f1ff; --muted: #8fa3c0; --accent: #5ec8ff; --accent-2: #3ee0c0; --accent-3: #9d8bff;
   --green: #3ee0a0; --red: #ff6b88;
-  --panel: rgba(255, 255, 255, 0.055); --hover: rgba(255, 255, 255, 0.07); --active: rgba(94, 200, 255, 0.16);
-  --radius: 24px; --shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  --glass-a: 0.058; --glass-blur: 12px; /* Ayarlar'daki "Cam saydamlığı" kaydırıcısı değiştirir */
+  --panel: rgba(255, 255, 255, var(--glass-a)); --hover: rgba(255, 255, 255, 0.07); --active: rgba(94, 200, 255, 0.16);
+  --radius: 24px; --shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+  /* Arkada çapraz akan ışık huzmeleri: cam panellerin arkasından parlayarak görünür */
   --bg:
+    linear-gradient(118deg, transparent 18%, rgba(94, 200, 255, 0.0) 22%, rgba(94, 200, 255, 0.55) 25%, rgba(190, 235, 255, 0.9) 25.6%, rgba(94, 200, 255, 0.4) 26.5%, transparent 31%),
+    linear-gradient(118deg, transparent 40%, rgba(255, 255, 255, 0.25) 43%, rgba(255, 255, 255, 0.7) 43.4%, rgba(255, 255, 255, 0.15) 44%, transparent 47%),
+    linear-gradient(124deg, transparent 58%, rgba(62, 224, 192, 0.35) 63%, rgba(200, 255, 245, 0.75) 63.6%, rgba(62, 224, 192, 0.3) 64.5%, transparent 70%),
+    linear-gradient(112deg, transparent 76%, rgba(157, 139, 255, 0.35) 80%, rgba(230, 220, 255, 0.6) 80.5%, transparent 85%),
     radial-gradient(1200px 500px at 15% 10%, rgba(94, 200, 255, 0.22), transparent 60%),
     radial-gradient(900px 600px at 90% 85%, rgba(62, 224, 192, 0.16), transparent 60%),
     radial-gradient(700px 400px at 70% 20%, rgba(157, 139, 255, 0.14), transparent 60%),
@@ -697,14 +703,15 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px r
 [data-theme='glass'] body { background-attachment: fixed; }
 [data-theme='glass'] .decor { display: none; }
 [data-theme='glass'] .login { background: var(--bg); }
+.glass-row { margin-top: -4px; }
 [data-theme='glass'] :is(.panel, .login-card) {
-  backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(160%);
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 [data-theme='glass'] .modal { background: rgba(2, 6, 14, 0.5); backdrop-filter: blur(6px); }
 [data-theme='glass'] .modal-card, [data-theme='glass'] .emoji-panel {
-  background: rgba(16, 24, 40, 0.72); backdrop-filter: blur(24px) saturate(150%);
+  background: rgba(16, 24, 40, calc(var(--glass-a) * 3 + 0.3)); backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(160%);
   border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 [data-theme='glass'] :is(.bubble, .card, .file-card, .round-btn, .tool-btn, .chip, .word-chip) {
