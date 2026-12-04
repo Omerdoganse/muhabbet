@@ -373,6 +373,11 @@ io.on('connection', (socket) => {
       socket.emit('kicked', 'Bu sunucudan yasaklandın.');
       return socket.disconnect(true);
     }
+    // İsim başka bir bilgisayara aitse girişe izin verme
+    if (!adminApi.claimName(name, device)) {
+      socket.emit('kicked', `"${name}" ismi başka bir bilgisayara ait. Başka bir isim seç (bu isim senin ise admin kilidi açabilir).`);
+      return socket.disconnect(true);
+    }
     // Gerçek IP: Render gibi sunucularda vekil sunucunun eklediği başlıktan gelir
     const ip = String(socket.handshake.headers['x-forwarded-for'] || socket.handshake.address || '?').split(',')[0].trim().replace(/^::ffff:/, '');
     users.set(socket.id, {

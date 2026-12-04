@@ -287,6 +287,20 @@ function apDevices(body) {
     const row = [...t.querySelectorAll('.ap-row')].find((r) => r.firstChild?.textContent === focus);
     if (row) { row.classList.add('ap-focus'); requestAnimationFrame(() => row.scrollIntoView({ block: 'center' })); }
   }
+  // 🔒 İsim kilitleri: her isim ilk girdiği bilgisayara bağlı
+  const owners = AP.data.owners || [];
+  body.appendChild(el('div', 'ap-sum', `🔒 ${owners.length} isim kilitli · başka bilgisayar bu isimlerle giremez`));
+  body.appendChild(apTable(
+    ['İsim', 'Sahibi olan cihaz', 'Kilitlendiği zaman', ''],
+    owners.map((o) => [
+      el('b', null, o.name), deviceCell(o.device), fmtClock(o.since),
+      button('🔓 Kilidi aç', async () => {
+        if (await confirmBox(`"${o.name}" isminin kilidi açılsın mı? Bu isimle ilk giren bilgisayar yeni sahibi olur (parası da ona geçer).`)) {
+          apDo({ action: 'release', name: o.name }, `${o.name} kilidi açıldı`);
+        }
+      }, 'chip', 'Kişi bilgisayar değiştirdiyse kilidi aç'),
+    ]),
+  ));
   body.appendChild(el('p', 'hint', 'Cihaz kodu, uygulamanın o bilgisayar için ilk açılışta ürettiği rastgele koddur. IP veya isim değişse de aynı kalır; sadece uygulamanın verileri silinirse ya da başka bilgisayardan girilirse değişir. "eski sürüm" yazanlar henüz yeni arayüzü yüklememiş (uygulamayı yeniden açınca gelir).'));
 }
 

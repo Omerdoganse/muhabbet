@@ -34,6 +34,21 @@ module.exports = function setupAdmin({ io, users, history, wallet, file, stats, 
   const REPENT_DEFAULT = 'Ben bir günahkarım Allahım affet beni affet';
   const repentText = () => data.repent || REPENT_DEFAULT;
 
+  // İsim sahipliği: bir isimle ilk giren bilgisayarın cihaz kodu o ismin sahibi olur.
+  // Başka bilgisayar aynı isimle giremez (parası, mesajları, oyunları o kişide kalsın).
+  // Kişi bilgisayar değiştirirse admin panelden kilidi açılır; sonra ilk giren bilgisayar yeni sahip olur.
+  // Cihaz kodu göndermeyen eski sürüm ('?'): sahipsiz isimle girebilir ama ismi sahiplenemez.
+  function claimName(name, device) {
+    const owners = (data.owners ||= {});
+    const o = owners[lower(name)];
+    if (o) return o.device === device;
+    if (device !== '?') {
+      owners[lower(name)] = { name, device, since: Date.now() };
+      save();
+    }
+    return true;
+  }
+
   function makeAdmin(u, socket) {
     u.admin = true;
     broadcastUsers();
@@ -119,7 +134,13 @@ module.exports = function setupAdmin({ io, users, history, wallet, file, stats, 
         return { ok: true, words: data.words };
       }
       case 'stats':
-        return { ok: true, ...stats.report() };
+        return { ok: true, ...stats.report(), owners: Object.values(data.owners || {}).sort((a, b) => b.since - a.since) };
+      case 'release': {
+        if (!data.owners?.[lower(name)]) return { error: 'Bu ismin kilidi yok.' };
+        delete data.owners[lower(name)];
+        save();
+        return { ok: true };
+      }
       case 'info':
         return { ok: true, players: wallet.all(), banned: data.banned, online: [...users.values()].map((x) => x.name), repent: repentText(), repentDefault: REPENT_DEFAULT, words: data.words || [] };
       default:
@@ -130,6 +151,7 @@ module.exports = function setupAdmin({ io, users, history, wallet, file, stats, 
   return {
     ready,
     isBanned,
+    claimName,
     repentText,
     register(socket, me) {
       const reply = (ack, r) => typeof ack === 'function' && ack(r);
