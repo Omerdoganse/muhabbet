@@ -66,6 +66,7 @@ const GAMES = {
   'hollow_knight.exe': 'Hollow Knight',
   'repo.exe': 'R.E.P.O.',
   'peak.exe': 'PEAK',
+  'risk.exe': 'RISK: Global Domination',
   'schedule i.exe': 'Schedule I',
   'cs2': 'Counter-Strike 2', // Linux
   'dota2': 'Dota 2',
@@ -97,12 +98,38 @@ function listProcesses() {
   });
 }
 
+// Listede olmayan Steam oyunları: Steam oyunları hep "steamapps\common\<Oyunun klasörü>" içinden çalışır,
+// oyunun adı o klasörün adından alınır. Oyun olmayan Steam programları atlanır.
+const NOT_GAMES = ['steamworks shared', 'wallpaper_engine', 'wallpaper engine', 'steamvr', 'soundpad', 'lossless scaling', 'spacewar', 'steam controller configs', 'obs studio', 'voicemod'];
+const HELPER_EXE = /crashhandler|crashreport|launcher|easyanticheat|battleye|setup|unins|redist|vc_redist|dxsetup|ue4prereq|helper/i;
+function steamGames() {
+  return new Promise((resolve) => {
+    const script = "Get-Process | Where-Object { $_.Path -like '*\\steamapps\\common\\*' } | ForEach-Object { $_.Path }";
+    const cmd = process.platform === 'win32' ? ['powershell', ['-NoProfile', '-NonInteractive', '-Command', script]] : ['ps', ['-A', '-o', 'args=']];
+    execFile(cmd[0], cmd[1], { windowsHide: true, timeout: 8000, maxBuffer: 8 * 1024 * 1024 }, (err, out) => {
+      if (err && !out) return resolve(null);
+      for (const line of String(out).split(/\r?\n/)) {
+        const m = line.match(/steamapps[\\/]common[\\/]([^\\/]+)[\\/](.*)$/i);
+        if (!m) continue;
+        const folder = m[1].trim();
+        const exe = path.basename(m[2].split(/\s/)[0]);
+        if (NOT_GAMES.some((x) => folder.toLowerCase().includes(x)) || HELPER_EXE.test(exe)) continue;
+        if (process.platform !== 'win32' && /proton|steam linux runtime/i.test(folder)) continue;
+        return resolve(folder.replace(/[_]+/g, ' '));
+      }
+      resolve(null);
+    });
+  });
+}
+
 async function detectGame() {
   const names = await listProcesses();
   for (const n of names) {
     const g = GAMES[n.toLowerCase()];
     if (g) return g;
   }
+  // Bilinen oyun yoksa Steam klasöründen çalışan bir oyun var mı bak (sadece Steam açıkken)
+  if (names.some((n) => /^steam(\.exe)?$/i.test(n))) return steamGames();
   return null;
 }
 
@@ -121,4 +148,4 @@ function watchGames(onChange) {
   return { refresh: () => { last = undefined; check(); }, stop: () => clearInterval(timer) };
 }
 
-module.exports = { watchGames, detectGame, GAMES };
+module.exports = { watchGames, detectGame, steamGames, GAMES };
